@@ -66,6 +66,22 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # Flutter's included Gradle build resolves its Kotlin plugin separately
+      # from android/settings.gradle.kts. Fetch Kotlin directly from Central.
+      - name: Configure Flutter plugin repositories
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/cadmus.gradle" <<'EOF'
+          beforeSettings { settings ->
+              if (settings.settingsDir.canonicalPath.endsWith('/packages/flutter_tools/gradle')) {
+                  settings.pluginManagement.repositories {
+                      mavenCentral()
+                      gradlePluginPortal()
+                  }
+              }
+          }
+          EOF
+
       - name: Decode release keystore
         run: |
           echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > android/app/release.keystore
