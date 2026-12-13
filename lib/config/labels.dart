@@ -34,6 +34,8 @@ class Labels {
   static const String segmentRecent = 'Recent';
   static const String segmentSaved = 'Saved';
   static const String continueReading = 'Continue reading';
+  static const String addBio = 'Add a bio';
+  static const String allTopics = 'All topics';
   static const String actionPublish = 'Publish';
   static const String actionReport = 'Report';
   static const String actionBlock = 'Block';

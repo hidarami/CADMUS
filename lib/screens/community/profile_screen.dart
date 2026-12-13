@@ -21,10 +21,9 @@ import 'reflection_viewer.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // YOU (profile)
-// Same visual system as Read: an ink S-curve header block carrying avatar,
-// name, bio and three stats — then Publications / Saved / Replies behind the
-// spring segmented control. All edit actions (name, bio, photo, banner,
-// sign out) live behind the one overflow button in the header.
+// The portrait straddles a symmetrical paper arch. A single overflow
+// holds the edit actions above Publications, Saved and Replies.
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 class ProfileScreen extends StatefulWidget {
@@ -127,15 +126,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _showOverflow(BuildContext anchorContext) async {
-    final box =
-        anchorContext.findRenderObject() as RenderBox?;
+    final box = anchorContext.findRenderObject() as RenderBox?;
     if (box == null) return;
     final authenticated = CloudflareService.instance.isAuthenticated;
     final action = await showMenu<String>(
       context: context,
       color: AppColors.paper,
       position: RelativeRect.fromRect(
-        Rect.fromLTWH(box.localToGlobal(Offset.zero).dx, box.localToGlobal(Offset.zero).dy, box.size.width, box.size.height),
+        Rect.fromLTWH(box.localToGlobal(Offset.zero).dx,
+            box.localToGlobal(Offset.zero).dy, box.size.width, box.size.height),
         Offset.zero & MediaQuery.sizeOf(context),
       ),
       items: [
@@ -219,142 +218,153 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: CustomScrollView(
           physics: const ClampingScrollPhysics(),
           slivers: [
-            // ── Ink header ─────────────────────────────────────────────
             SliverToBoxAdapter(
-              child: ClipPath(
-                clipper: const SCurveHeaderClipper(),
-                child: Stack(
-                  children: [
-                    ColoredBox(
-                      color: ink,
-                      child: hasBanner
-                          ? Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                Image.file(File(bannerPath),
-                                    fit: BoxFit.cover),
-                                ColoredBox(
-                                    color: ink.withValues(alpha: 0.55)),
-                              ],
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(24, topPad + 64, 24, 52),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          GestureDetector(
-                            // Tap: view your own public profile.
-                            // Long press: change profile photo.
-                            onTap: () {
-                              final uid =
-                                  CloudflareService.instance.userId;
-                              if (uid != null) {
-                                PublicProfileModal.show(
-                                  context,
-                                  userId: uid,
-                                  displayName: displayName,
-                                );
-                              }
-                            },
-                            onLongPress: _pickProfileImage,
-                            child: UserAvatar(
-                              name: displayName,
-                              userId:
-                                  CloudflareService.instance.userId,
-                              size: 84,
-                              tapOpensProfile: false,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            displayName,
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.crimsonPro(
-                              fontSize: 27,
-                              fontWeight: FontWeight.w700,
-                              color: paper,
-                              height: 1.1,
-                            ),
-                          ),
-                          if (handle.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              handle,
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: paper.withValues(alpha: 0.65),
-                              ),
-                            ),
-                          ],
-                          if (bio != null && bio.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              bio,
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.crimsonPro(
-                                fontSize: 15,
-                                fontStyle: FontStyle.italic,
-                                color: paper.withValues(alpha: 0.8),
-                                height: 1.45,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 18),
-                          Row(
-                            children: [
-                              Expanded(
-                                  child: _StatItem(
-                                      count: publications.length,
-                                      label: 'Publications',
-                                      color: paper)),
-                              Expanded(
-                                  child: _StatItem(
-                                      count: appreciationsTotal,
-                                      label: 'Appreciations',
-                                      color: paper)),
-                              Expanded(
-                                  child: _StatItem(
-                                      count:
-                                          communityState.totalUniqueViews,
-                                      label: 'Reads',
-                                      color: paper)),
-                            ],
-                          ),
-                        ],
+              child: Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: topPad + 184,
+                    child: ClipPath(
+                      clipper: const ProfileArchClipper(),
+                      child: ColoredBox(
+                        color: ink.withValues(alpha: 0.14),
+                        child: hasBanner
+                            ? Image.file(File(bannerPath),
+                                fit: BoxFit.cover,
+                                color: paper.withValues(alpha: 0.55),
+                                colorBlendMode: BlendMode.srcOver)
+                            : null,
                       ),
                     ),
-                    // The one overflow: every edit action lives here.
-                    Positioned(
-                      top: topPad + 62,
-                      right: 20,
-                      child: Builder(
-                        builder: (anchor) => Pressable(
-                          onTap: () => _showOverflow(anchor),
-                          child: Container(
-                            width: 38,
-                            height: 38,
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(16, topPad + 76, 16, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        GestureDetector(
+                          // Tap: view your own public profile.
+                          // Long press: change profile photo.
+                          onTap: () {
+                            final uid = CloudflareService.instance.userId;
+                            if (uid != null) {
+                              PublicProfileModal.show(
+                                context,
+                                userId: uid,
+                                displayName: displayName,
+                              );
+                            }
+                          },
+                          onLongPress: _pickProfileImage,
+                          child: DecoratedBox(
                             decoration: BoxDecoration(
-                              color: paper,
-                              shape: BoxShape.circle,
+                                shape: BoxShape.circle, color: paper),
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: UserAvatar(
+                                name: displayName,
+                                userId: CloudflareService.instance.userId,
+                                size: 88,
+                                tapOpensProfile: false,
+                              ),
                             ),
-                            child: Icon(Icons.more_horiz_rounded,
-                                size: 20, color: ink),
                           ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          displayName,
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.crimsonPro(
+                            fontSize: 29,
+                            fontWeight: FontWeight.w700,
+                            color: ink,
+                            height: 1.1,
+                          ),
+                        ),
+                        if (handle.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            handle,
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: ink.withValues(alpha: 0.65),
+                            ),
+                          ),
+                        ],
+                        if (bio != null && bio.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            bio,
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.crimsonPro(
+                              fontSize: 15,
+                              fontStyle: FontStyle.italic,
+                              color: ink.withValues(alpha: 0.8),
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                        if ((bio == null || bio.isEmpty) && authenticated)
+                          TextButton(
+                            onPressed: () =>
+                                _BioEditDialog.show(context, communityState),
+                            child: Text(Labels.addBio,
+                                style: GoogleFonts.crimsonPro(
+                                    fontStyle: FontStyle.italic,
+                                    fontSize: 16,
+                                    color: ink.withValues(alpha: 0.7))),
+                          ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                                child: _StatItem(
+                                    count: publications.length,
+                                    label: 'Publications',
+                                    color: ink)),
+                            Expanded(
+                                child: _StatItem(
+                                    count: appreciationsTotal,
+                                    label: 'Appreciations',
+                                    color: ink)),
+                            Expanded(
+                                child: _StatItem(
+                                    count: communityState.totalUniqueViews,
+                                    label: 'Reads',
+                                    color: ink)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  // The one overflow: every edit action lives here.
+                  Positioned(
+                    top: topPad + 76,
+                    right: 20,
+                    child: Builder(
+                      builder: (anchor) => Pressable(
+                        onTap: () => _showOverflow(anchor),
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Icon(Icons.more_horiz_rounded,
+                              size: 20, color: ink),
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
 
             // ── Segmented ───────────────────────────────────────────────
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
                 child: SpringSegmentedControl(
                   labels: _segments,
                   index: _segment,
@@ -390,8 +400,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 return SliverList.builder(
                   itemCount: bookmarked.length,
                   itemBuilder: (ctx, i) => Padding(
-                    padding: EdgeInsets.fromLTRB(
-                        20, i == 0 ? 18 : 0, 20, 12),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                     child: _ProfileEntryTile(
                       entry: bookmarked[i],
                       onTap: () => _openEntryFull(bookmarked[i]),
@@ -413,8 +422,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   itemBuilder: (ctx, i) {
                     final reply = replies[i];
                     return Padding(
-                      padding:
-                          EdgeInsets.fromLTRB(20, i == 0 ? 18 : 0, 20, 12),
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                       child: _ReplyTile(
                         reply: reply,
                         onTap: () => ReflectionViewer.openById(
@@ -613,8 +621,7 @@ class _ReplyTile extends StatelessWidget {
     final ink = AppColors.ink;
     final muted = ink.withValues(alpha: 0.58);
     final title = (reply['title'] as String? ?? '').trim();
-    final author = reply['is_anonymous'] == true ||
-            reply['is_anonymous'] == 1
+    final author = reply['is_anonymous'] == true || reply['is_anonymous'] == 1
         ? 'Anonymous'
         : (reply['display_name'] as String? ?? 'A Writer');
     return Surface(
@@ -704,8 +711,7 @@ class _NameEditDialogState extends State<_NameEditDialog> {
           hintText: 'Display name',
           hintStyle: GoogleFonts.inter(
               fontSize: 14, color: muted, fontStyle: FontStyle.italic),
-          border:
-              OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
         ),
       ),
       actions: [
@@ -777,8 +783,7 @@ class _BioEditDialogState extends State<_BioEditDialog> {
           hintText: 'A sentence or two about yourself...',
           hintStyle: GoogleFonts.inter(
               fontSize: 14, color: muted, fontStyle: FontStyle.italic),
-          border:
-              OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
         ),
       ),
       actions: [

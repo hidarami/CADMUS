@@ -57,7 +57,10 @@ second, with nothing to decide first.
   deployed at `cadmus-api.mikecairoo.workers.dev` with schema applied,
   cron active, and `ADMIN_USER_IDS` set to the owner's account — see
   `CLOUDFLARE_SETUP.md`. Do not rewrite history.
-- **Never compiled or run on a device.** What *was* verified:
+- **Device check, 2026-12-13.** The installed 2.0.0 release showed a clipped
+  byline, an incorrect empty message and invisible profile details. The updated
+  layouts have Flutter tests with sample data. Check the next Android build on
+  hardware before release. Earlier verification follows.
   - The real Dart analyzer (offline stand-in, see section 4) reports **no real
     errors** in `lib/`. Only third-party packages that could not be fetched
     offline produce noise, which the script filters.
@@ -67,7 +70,7 @@ second, with nothing to decide first.
   - **Not verified:** all visuals, animation feel, the liquid reveal, the nav
     notch on a real screen, performance, `flutter test`, third-party package
     call signatures (sqflite, intl, ...), Android build.
-- `pubspec.lock` was edited by hand and is stale: run `flutter pub get`.
+- `flutter pub get --offline` refreshed the dependency lock and plugin registrations on 2026-12-13.
 - `.dart_tool/` may exist from the analyzer setup: **delete it before
   committing or zipping** (it is generated).
 - Root files `analyze_check.txt` and `gitstatus.txt` are old junk from before;
@@ -198,7 +201,7 @@ landing page, docs, bicolor palette, motion toolkit, nav bar, liquid menu,
 system (cron every 6h stores the pick in `featured_current`/`featured_history`;
 admin pin via `ADMIN_USER_IDS` overrides; JS tests pass), **C** Saved
 snapshots + Continue reading, **D** guaranteed avatar→profile tap + bicolor
-profile sheet, **E** profile screen redesign (ink S-curve header, segmented
+profile sheet, **E** profile screen redesign (centered portrait over the restored arch, underlined
 Publications/Saved/Replies, one overflow for edits), **F** consolidated
 share sheet with richer Magazine card, piece links (`/p/<id>` landing page,
 App Links, `app_links` — needs `flutter pub get`), **G** moderation
@@ -240,11 +243,9 @@ auth sheets (make `_PublishSheet` public).
   paper colour while the hero is under the bar (the panel reports scroll state
   to `HomeScreen`, which passes an `inverted` flag to `HomePersistentUI`).
 - Below the hero: a **segmented control** (For you · Recent · Saved) with a
-  sliding indicator on a critically damped spring (not `TabBar`), a one-row
-  category chip list with a visible edge fade (fixes the clipped "Socie..."
-  chip), and the feed as squircle cards (`Surface`): title, two-line excerpt,
+  sliding underline, one topic menu and feed cards with title, two-line excerpt,
   author avatar + name, read time, appreciations, bookmark.
-- A small "Publish" pill near the segmented control.
+- Publish is a quiet text action beside the topic menu. Keep the single featured piece visible without an empty message.
 - Remove all per-category colours and gradients (`_categoryColor`,
   `_entryGradient`, `_avatarColor` in this file): bicolor only.
 - Acceptance: no hard-coded hue anywhere in the panel; hero never shows an
@@ -304,7 +305,7 @@ fallback palette (8 hues) must become ink/paper (bicolor).
 
 ### E. Profile screen redesign [owner request]
 `lib/screens/community/profile_screen.dart` (977 lines). Same visual system as
-the Read panel: ink S-curve header block with avatar, name, bio, three stats;
+the Read panel, with a symmetric arch beneath the portrait and the name, bio and counts on paper,
 then Publications / Saved / Replies as the segmented control; no coloured
 chips. Keep edit actions (name, bio, photo, sign out) behind one overflow.
 
@@ -314,8 +315,7 @@ The share sheet and its cards (Editorial, Magazine, Quote Story, Paper) are
 `entry_read_screen.dart`. Consolidate into `lib/widgets/share/` first.
 - Restyle bicolor with `Surface` squircles and the spring `Pressable`.
 - **Magazine card is "lacking: just the picture and the title"**: add the
-  author, date, a short excerpt or pull quote, category, read time, and the
-  short link/QR-like footer. Same richness pass for the other formats; show
+  author, date, a short excerpt or pull quote, category and read time. Show
   the cards in a swipeable pager with a live preview, then "Share image" and
   "Copy link".
 - **Embedded link**: public URL per piece, `https://<worker-domain>/p/<id>`.
@@ -329,11 +329,10 @@ The share sheet and its cards (Editorial, Magazine, Quote Story, Paper) are
     SHA-256 fingerprint in an env var; ask the owner).
   - App: handle the incoming link (add the `app_links` package) and open
     `CommunityEntryViewer` for that id.
-  - Share text always includes the link (`share_plus`); also print the short
-    link on the card footer.
+  - Only published pieces carry a public link in the share text and Copy link. Keep links off artwork.
   - **Honest limitation to tell the owner:** Instagram Stories cannot make an
     uploaded image clickable by itself. The app can copy the link and say "add
-    it as a link sticker"; the card carries the short link; the landing page is
+    it as a link sticker". The landing page is
     what the sticker opens. Do not promise more.
 - Acceptance: sharing a published piece yields an image + a working link; the
   landing page renders; the link opens the right piece in the app.

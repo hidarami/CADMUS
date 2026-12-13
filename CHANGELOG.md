@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Restored the profile arch and made the name, bio and counts visible in both themes.
+- Protected the featured byline from clipping and removed the false empty message on Read. Topics now use one selector.
+- Made publishing a two-step choice and added a scrollable sign-in sheet. Reduced menu type and added display, reading and export controls to Settings.
+- Added swipeable share previews. Images are shared directly from the device, with public links separate from the artwork.
+
 ## [2.0.0] — 2026-12-13
 
 ### Redesign: write anything, private first

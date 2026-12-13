@@ -29,7 +29,8 @@ class PublishSheet extends StatefulWidget {
           Entry entry, bool isAnon, String? displayName, String? category)
       onPublish;
 
-  const PublishSheet({required this.entries, required this.onPublish});
+  const PublishSheet(
+      {super.key, required this.entries, required this.onPublish});
 
   @override
   State<PublishSheet> createState() => PublishSheetState();
@@ -79,9 +80,10 @@ class PublishSheetState extends State<PublishSheet> {
     setState(() {
       _selected = e;
       _suggestedCategory = _suggestCategory(e);
-      _selectedCategory ??= _suggestedCategory;
+      _selectedCategory = _suggestedCategory;
     });
   }
+
   late TextEditingController _nameCtrl;
   bool _loading = false;
 
@@ -118,311 +120,295 @@ class PublishSheetState extends State<PublishSheet> {
     final divColor = dark ? AppColors.dividerDark : AppColors.dividerLight;
     final accentColor = context.watch<PaletteState>().accentColor;
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.85,
-      minChildSize: 0.5,
-      maxChildSize: 0.95,
-      expand: false,
-      builder: (ctx, sc) => Container(
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 12),
-            Center(
-                child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                        color: mutedColor.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(2)))),
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text('Publish a piece',
-                  style: GoogleFonts.crimsonPro(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: textColor)),
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+          constraints:
+              BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .9),
+          child: Container(
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(28)),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 14),
-              child: Text(
-                  'Choose a piece and a category to give readers context.',
-                  style: GoogleFonts.inter(fontSize: 13, color: mutedColor)),
-            ),
-            Divider(color: divColor, thickness: 0.5, height: 0),
-            Expanded(
-              child: widget.entries.isEmpty
-                  ? Center(
-                      child: Text('You have no pieces yet.',
-                          style: GoogleFonts.crimsonPro(
-                              fontSize: 16,
-                              fontStyle: FontStyle.italic,
-                              color: mutedColor)))
-                  : ListView.builder(
-                      controller: sc,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      itemCount: widget.entries.length,
-                      itemBuilder: (_, i) {
-                        final e = widget.entries[i];
-                        final sel = _selected?.id == e.id;
-                        return GestureDetector(
-                          onTap: () => _selectEntry(e),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            margin: const EdgeInsets.only(bottom: 6),
-                            padding: const EdgeInsets.all(14),
+            child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 12),
+                    Center(
+                        child: Container(
+                            width: 36,
+                            height: 4,
                             decoration: BoxDecoration(
-                              color: sel
-                                  ? accentColor.withValues(alpha: 0.1)
-                                  : (dark
-                                      ? Colors.white.withValues(alpha: 0.04)
-                                      : Colors.black.withValues(alpha: 0.03)),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                  color:
-                                      sel ? accentColor : Colors.transparent),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                          e.title.isEmpty
-                                              ? 'Untitled'
-                                              : e.title,
-                                          style: GoogleFonts.crimsonPro(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w700,
-                                              color: sel
-                                                  ? accentColor
-                                                  : textColor),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis),
-                                      Text(e.preview(70),
-                                          style: GoogleFonts.inter(
-                                              fontSize: 12, color: mutedColor),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis),
-                                    ],
-                                  ),
-                                ),
-                                if (sel)
-                                  Icon(Icons.check_circle_rounded,
-                                      color: accentColor, size: 20),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                  24, 12, 24, 16 + MediaQuery.of(context).padding.bottom),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Divider(color: divColor, thickness: 0.5),
-                  const SizedBox(height: 12),
-                  Text('CATEGORY',
-                      style: GoogleFonts.inter(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: mutedColor,
-                          letterSpacing: 1.5)),
-                  if (_suggestedCategory != null &&
-                      _selectedCategory == _suggestedCategory) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Suggested from your writing — tap another to change it.',
-                      style: GoogleFonts.inter(
-                          fontSize: 11, color: mutedColor),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 36,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: Labels.readCategories.length - 1,
-                      separatorBuilder: (_, __) => const SizedBox(width: 6),
-                      itemBuilder: (_, i) {
-                        final cat = Labels.readCategories[i + 1];
-                        final isSel = _selectedCategory == cat;
-                        final chipInk = AppColors.ink;
-                        final chipPaper = AppColors.paper;
-                        return GestureDetector(
-                          onTap: () => setState(
-                              () => _selectedCategory = isSel ? null : cat),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: isSel
-                                  ? chipInk
-                                  : (dark
-                                      ? Colors.white.withValues(alpha: 0.07)
-                                      : Colors.black.withValues(alpha: 0.05)),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                  color: isSel
-                                      ? chipInk
-                                      : Colors.transparent,
-                                  width: 1.5),
-                            ),
-                            child: Text(cat,
-                                style: GoogleFonts.inter(
-                                    fontSize: 12,
-                                    fontWeight: isSel
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                    color: isSel ? chipPaper : mutedColor)),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  if (!_isAnon) ...[
-                    Container(
-                      decoration: BoxDecoration(
-                        color: dark
-                            ? Colors.white.withValues(alpha: 0.06)
-                            : Colors.black.withValues(alpha: 0.04),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: TextField(
-                        controller: _nameCtrl,
-                        style:
-                            GoogleFonts.inter(fontSize: 14, color: textColor),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 10),
-                          hintText: 'Your display name...',
-                          hintStyle: GoogleFonts.inter(
-                              fontSize: 14, color: mutedColor),
-                          prefixIcon: Icon(Icons.person_outline_rounded,
-                              size: 16, color: mutedColor),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  GestureDetector(
-                    onTap: () => setState(() => _isAnon = !_isAnon),
-                    child: Row(
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(5),
-                            color:
-                                _isAnon ? AppColors.accent : Colors.transparent,
-                            border: Border.all(
-                                color: _isAnon ? AppColors.accent : mutedColor,
-                                width: 1.5),
-                          ),
-                          child: _isAnon
-                              ? const Icon(Icons.check,
-                                  size: 13, color: Colors.white)
-                              : null,
-                        ),
-                        const SizedBox(width: 10),
-                        Text('Publish anonymously',
-                            style: GoogleFonts.inter(
-                                fontSize: 14, color: textColor)),
-                      ],
-                    ),
-                  ),
-                  if (_isAnon) ...[
-                    const SizedBox(height: 6),
+                                color: mutedColor.withValues(alpha: 0.3),
+                                borderRadius: BorderRadius.circular(2)))),
+                    const SizedBox(height: 16),
                     Padding(
-                      padding: const EdgeInsets.only(left: 30),
-                      child: Text(
-                        'Readers will see this as “Anonymous” — '
-                        'no name from your profile, and it cannot be traced back to you in the app.',
-                        style: GoogleFonts.inter(
-                            fontSize: 12, color: mutedColor, height: 1.45),
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Text('Publish a piece',
+                          style: GoogleFonts.crimsonPro(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: textColor)),
                     ),
-                  ],
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
-                    child: Pressable(
-                      onTap: (_selected == null || _loading)
-                          ? null
-                          : () async {
-                              setState(() => _loading = true);
-                              final name = _nameCtrl.text.trim();
-                              if (!_isAnon && name.isNotEmpty) {
-                                await context
-                                    .read<CommunityState>()
-                                    .saveProfile(name: name);
-                              }
-                              widget.onPublish(
-                                _selected!,
-                                _isAnon,
-                                _isAnon ? null : (name.isEmpty ? null : name),
-                                _selectedCategory,
-                              );
-                            },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        decoration: BoxDecoration(
-                          color: _selected != null
-                              ? accentColor.withValues(alpha: 0.12)
-                              : mutedColor.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: _selected != null
-                                ? accentColor.withValues(alpha: 0.5)
-                                : mutedColor.withValues(alpha: 0.2),
-                          ),
-                        ),
-                        child: Center(
-                          child: _loading
-                              ? SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 1.5, color: accentColor))
-                              : Text(
-                                  _selected == null
-                                      ? 'Select a piece first'
-                                      : 'Publish',
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 14),
+                      child: Text(
+                          _selected == null
+                              ? 'Choose a piece to share with readers.'
+                              : 'Check the details before publishing.',
+                          style: GoogleFonts.inter(
+                              fontSize: 13, color: mutedColor)),
+                    ),
+                    Divider(color: divColor, thickness: 0.5, height: 0),
+                    if (_selected == null)
+                      SizedBox(
+                        height: widget.entries.isEmpty
+                            ? 140
+                            : (widget.entries.length * 84.0 + 16).clamp(
+                                100.0, MediaQuery.sizeOf(context).height * .56),
+                        child: widget.entries.isEmpty
+                            ? Center(
+                                child: Text('You have no pieces yet.',
+                                    style: GoogleFonts.crimsonPro(
+                                        fontSize: 16,
+                                        fontStyle: FontStyle.italic,
+                                        color: mutedColor)))
+                            : ListView.builder(
+                                primary: false,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 8),
+                                itemCount: widget.entries.length,
+                                itemBuilder: (_, i) {
+                                  final e = widget.entries[i];
+                                  return Pressable(
+                                    onTap: () => _selectEntry(e),
+                                    child: ListTile(
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 4),
+                                      title: Text(e.displayTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.crimsonPro(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w700,
+                                              color: textColor)),
+                                      subtitle: Text(e.displayPreview(70),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.inter(
+                                              fontSize: 12, color: mutedColor)),
+                                      trailing: Icon(
+                                          Icons.chevron_right_rounded,
+                                          color: mutedColor),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    if (_selected != null)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(24, 12, 24,
+                            16 + MediaQuery.of(context).padding.bottom),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextButton.icon(
+                              onPressed: _loading
+                                  ? null
+                                  : () {
+                                      FocusScope.of(context).unfocus();
+                                      setState(() => _selected = null);
+                                    },
+                              icon: const Icon(Icons.arrow_back_rounded,
+                                  size: 18),
+                              label: const Text('Choose another piece'),
+                            ),
+                            Text(_selected!.displayTitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.crimsonPro(
+                                    fontSize: 23,
+                                    fontWeight: FontWeight.w700,
+                                    color: textColor)),
+                            const SizedBox(height: 16),
+                            Divider(color: divColor, thickness: 0.5),
+                            const SizedBox(height: 12),
+                            PopupMenuButton<String>(
+                              tooltip: 'Choose a topic',
+                              initialValue: _selectedCategory ?? '',
+                              onSelected: (value) => setState(() =>
+                                  _selectedCategory =
+                                      value.isEmpty ? null : value),
+                              itemBuilder: (_) => [
+                                const PopupMenuItem(
+                                    value: '', child: Text('No topic')),
+                                for (final topic
+                                    in Labels.readCategories.skip(1))
+                                  CheckedPopupMenuItem(
+                                      value: topic,
+                                      checked: _selectedCategory == topic,
+                                      child: Text(topic)),
+                              ],
+                              child: SizedBox(
+                                  height: 48,
+                                  child: Row(children: [
+                                    Text('Topic',
+                                        style: GoogleFonts.inter(
+                                            fontSize: 14, color: textColor)),
+                                    const SizedBox(width: 16),
+                                    Expanded(
+                                        child: Text(
+                                            _selectedCategory ?? 'Optional',
+                                            textAlign: TextAlign.end,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.inter(
+                                                fontSize: 14,
+                                                color: mutedColor))),
+                                    Icon(Icons.expand_more, color: mutedColor),
+                                  ])),
+                            ),
+                            if (_suggestedCategory != null &&
+                                _selectedCategory == _suggestedCategory)
+                              Text('Suggested from your writing.',
                                   style: GoogleFonts.inter(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: _selected != null
-                                        ? accentColor
-                                        : mutedColor,
+                                      fontSize: 12, color: mutedColor)),
+                            const SizedBox(height: 14),
+                            if (!_isAnon) ...[
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: dark
+                                      ? Colors.white.withValues(alpha: 0.06)
+                                      : Colors.black.withValues(alpha: 0.04),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: TextField(
+                                  controller: _nameCtrl,
+                                  style: GoogleFonts.inter(
+                                      fontSize: 14, color: textColor),
+                                  decoration: InputDecoration(
+                                    border: InputBorder.none,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 10),
+                                    hintText: 'Your display name...',
+                                    hintStyle: GoogleFonts.inter(
+                                        fontSize: 14, color: mutedColor),
+                                    prefixIcon: Icon(
+                                        Icons.person_outline_rounded,
+                                        size: 16,
+                                        color: mutedColor),
                                   ),
                                 ),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            GestureDetector(
+                              onTap: () => setState(() => _isAnon = !_isAnon),
+                              child: Row(
+                                children: [
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 150),
+                                    width: 20,
+                                    height: 20,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(5),
+                                      color: _isAnon
+                                          ? AppColors.accent
+                                          : Colors.transparent,
+                                      border: Border.all(
+                                          color: _isAnon
+                                              ? AppColors.accent
+                                              : mutedColor,
+                                          width: 1.5),
+                                    ),
+                                    child: _isAnon
+                                        ? Icon(Icons.check,
+                                            size: 13, color: AppColors.paper)
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text('Publish anonymously',
+                                      style: GoogleFonts.inter(
+                                          fontSize: 14, color: textColor)),
+                                ],
+                              ),
+                            ),
+                            if (_isAnon) ...[
+                              const SizedBox(height: 6),
+                              Padding(
+                                padding: const EdgeInsets.only(left: 30),
+                                child: Text(
+                                  'Readers will see this as “Anonymous” — '
+                                  'your profile name will be hidden.',
+                                  style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      color: mutedColor,
+                                      height: 1.45),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+                            SizedBox(
+                              width: double.infinity,
+                              child: Pressable(
+                                onTap: _loading
+                                    ? null
+                                    : () async {
+                                        setState(() => _loading = true);
+                                        final name = _nameCtrl.text.trim();
+                                        if (!_isAnon && name.isNotEmpty) {
+                                          await context
+                                              .read<CommunityState>()
+                                              .saveProfile(name: name);
+                                        }
+                                        if (!mounted) return;
+                                        widget.onPublish(
+                                          _selected!,
+                                          _isAnon,
+                                          _isAnon
+                                              ? null
+                                              : (name.isEmpty ? null : name),
+                                          _selectedCategory,
+                                        );
+                                      },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 150),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  decoration: BoxDecoration(
+                                    color: accentColor,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Center(
+                                    child: _loading
+                                        ? SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 1.5,
+                                                color: AppColors.paper))
+                                        : Text(
+                                            Labels.actionPublish,
+                                            style: GoogleFonts.inter(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.paper,
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+                  ],
+                )),
+          )),
     );
   }
 }
@@ -534,10 +520,11 @@ class AuthSheetState extends State<AuthSheet>
       child: Container(
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         ),
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
-        child: Column(
+        child: SingleChildScrollView(
+            child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -594,9 +581,10 @@ class AuthSheetState extends State<AuthSheet>
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   decoration: BoxDecoration(
-                    color: AppColors.accent.withValues(alpha: 0.12),
+                    color: AppColors.ink,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.accent.withValues(alpha: 0.5)),
+                    border: Border.all(
+                        color: AppColors.accent.withValues(alpha: 0.5)),
                   ),
                   child: Center(
                     child: _loading
@@ -604,12 +592,12 @@ class AuthSheetState extends State<AuthSheet>
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
-                                strokeWidth: 1.5, color: AppColors.accent))
+                                strokeWidth: 1.5, color: AppColors.paper))
                         : Text('Continue',
                             style: GoogleFonts.inter(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.accent)),
+                                color: AppColors.paper)),
                   ),
                 ),
               ),
@@ -617,14 +605,16 @@ class AuthSheetState extends State<AuthSheet>
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: Divider(color: mutedColor.withValues(alpha: 0.2))),
+                Expanded(
+                    child: Divider(color: mutedColor.withValues(alpha: 0.2))),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Text('or',
                       style:
                           GoogleFonts.inter(fontSize: 12, color: mutedColor)),
                 ),
-                Expanded(child: Divider(color: mutedColor.withValues(alpha: 0.2))),
+                Expanded(
+                    child: Divider(color: mutedColor.withValues(alpha: 0.2))),
               ],
             ),
             const SizedBox(height: 12),
@@ -639,7 +629,8 @@ class AuthSheetState extends State<AuthSheet>
                         ? Colors.white.withValues(alpha: 0.05)
                         : Colors.black.withValues(alpha: 0.03),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: mutedColor.withValues(alpha: 0.2)),
+                    border:
+                        Border.all(color: mutedColor.withValues(alpha: 0.2)),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -658,7 +649,7 @@ class AuthSheetState extends State<AuthSheet>
               ),
             ),
           ],
-        ),
+        )),
       ),
     );
   }

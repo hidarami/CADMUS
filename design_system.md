@@ -50,6 +50,13 @@ pick, no form to choose, no title to give.
    is 7:1 on white, `mutedDark` `#A6A6A6` is 8:1 on black). Touch targets are
    at least 44 px. Respect system font scaling and reduced motion.
 
+## Reading and sharing
+
+- Use one S-curve on Read. Keep the author and action above the final 48 logical pixels. Let the header grow with the text.
+- On You, center the portrait on the crest of a symmetrical arch. Keep identity and statistics on the page background in both modes.
+- Use a sliding underline for sections and one menu for topics. Preserve room for the writing.
+- Shared artwork contains no web addresses. Put published links in the share text and Copy link action.
+
 ## Navigation rules
 
 - Default tabs: **Write · Shelf · You**, with a centre **+**. A **Read** tab

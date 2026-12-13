@@ -8,13 +8,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/community_comment.dart';
@@ -260,7 +257,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => SanctuaryShareSheet(
-          entry: _entry, isDark: dark, profileImagePath: profileImagePath),
+          entry: _entry, published: true, isDark: dark, profileImagePath: _entry.isOwner ? profileImagePath : null),
     );
   }
 

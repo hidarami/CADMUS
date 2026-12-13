@@ -247,7 +247,7 @@ class _PressableState extends State<Pressable>
 
 /// Clips a header block with an S-curve bottom edge: straight sides, then
 /// one smooth swoop across the bottom (the "learn up" reference shape).
-/// Used by the Read hero and the You header.
+/// Reserve the last 48 logical pixels for this wave.
 class SCurveHeaderClipper extends CustomClipper<Path> {
   const SCurveHeaderClipper();
 
@@ -257,8 +257,8 @@ class SCurveHeaderClipper extends CustomClipper<Path> {
     final h = size.height;
     return Path()
       ..lineTo(w, 0)
-      ..lineTo(w, h * 0.8)
-      ..cubicTo(w * 0.66, h * 1.04, w * 0.34, h * 0.6, 0, h * 0.88)
+      ..lineTo(w, h - 30)
+      ..cubicTo(w * 0.68, h + 42, w * 0.34, h - 88, 0, h - 10)
       ..close();
   }
 
@@ -425,4 +425,22 @@ class _LiquidReveal extends StatelessWidget {
       },
     );
   }
+}
+
+class ProfileArchClipper extends CustomClipper<Path> {
+  const ProfileArchClipper();
+
+  @override
+  Path getClip(Size size) {
+    final w = size.width;
+    final h = size.height;
+    return Path()
+      ..lineTo(w, 0)
+      ..lineTo(w, h)
+      ..cubicTo(w * .75, h - 92, w * .25, h - 92, 0, h)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(ProfileArchClipper oldClipper) => false;
 }

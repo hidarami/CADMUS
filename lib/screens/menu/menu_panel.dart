@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/labels.dart';
-import '../../data/backup_service.dart';
+import '../../widgets/backup_sheet.dart';
 import '../../providers/app_state.dart';
 import '../../providers/community_state.dart';
 import '../../services/cloudflare_service.dart';
@@ -54,7 +54,7 @@ class MenuPanel extends StatelessWidget {
     final bottom = MediaQuery.of(context).padding.bottom;
 
     final items = <_MenuEntry>[
-      _MenuEntry('Settings', 'Privacy, app lock and the Read tab', () {
+      _MenuEntry('Settings', 'Reading, privacy and community', () {
         Navigator.of(context).pop();
         _navigate(const SettingsScreen());
       }),
@@ -64,7 +64,7 @@ class MenuPanel extends StatelessWidget {
       }),
       _MenuEntry('Backup & Export', 'Everything you wrote, as files', () {
         Navigator.of(context).pop();
-        _showBackupSheet(appState.isDarkMode, appState.isDarkMode ? AppColors.black : AppColors.white);
+        showBackupSheet(outerContext);
       }),
       if (!appState.isSanctuaryEnabled)
         _MenuEntry('Read and share', 'Read what others write, and publish your own', () async {
@@ -101,7 +101,7 @@ class MenuPanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: ListView(
-                    physics: const BouncingScrollPhysics(),
+                    physics: const ClampingScrollPhysics(),
                     padding: EdgeInsets.zero,
                     children: [
                       for (int i = 0; i < items.length; i++)
@@ -152,78 +152,6 @@ class MenuPanel extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  void _showBackupSheet(bool isDark, Color bg) {
-    final textColor = AppColors.readableText(bg);
-    final mutedColor = AppColors.readableMuted(bg);
-    showModalBottomSheet<void>(
-      context: outerContext,
-      backgroundColor: bg,
-      shape: const RoundedSuperellipseBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: mutedColor.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Backup & Export',
-                style: GoogleFonts.crimsonPro(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: textColor,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Protect and export your writing.',
-                style: GoogleFonts.inter(fontSize: 13, color: mutedColor),
-              ),
-              const SizedBox(height: 20),
-              _BackupTile(
-                icon: Icons.backup_outlined,
-                label: 'Full Backup (JSON)',
-                subtitle: 'Export all data as a restorable file',
-                textColor: textColor,
-                mutedColor: mutedColor,
-                onTap: () {
-                  Navigator.pop(ctx);
-                  BackupService.instance.exportBackup(outerContext);
-                },
-              ),
-              const SizedBox(height: 10),
-              _BackupTile(
-                icon: Icons.download_outlined,
-                label: 'Export pieces as JSON',
-                subtitle: 'A readable export of everything you wrote',
-                textColor: textColor,
-                mutedColor: mutedColor,
-                onTap: () {
-                  Navigator.pop(ctx);
-                  BackupService.instance.exportEntriesAsJson(outerContext);
-                },
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -303,7 +231,7 @@ class _MenuRow extends StatelessWidget {
             Text(
               entry.label,
               style: GoogleFonts.crimsonPro(
-                fontSize: 36,
+                fontSize: 28,
                 height: 1.05,
                 fontWeight: FontWeight.w600,
                 letterSpacing: -0.5,
@@ -344,68 +272,6 @@ class _Reveal extends StatelessWidget {
           child: Transform.translate(offset: Offset(0, (1 - e) * 16), child: child),
         );
       },
-    );
-  }
-}
-
-class _BackupTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String subtitle;
-  final Color textColor;
-  final Color mutedColor;
-  final VoidCallback onTap;
-
-  const _BackupTile({
-    required this.icon,
-    required this.label,
-    required this.subtitle,
-    required this.textColor,
-    required this.mutedColor,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Surface(
-      radius: 16,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      onTap: onTap,
-      child: Row(
-          children: [
-            Icon(icon, size: 20, color: mutedColor),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: textColor,
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: mutedColor,
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 16,
-              color: mutedColor.withValues(alpha: 0.4),
-            ),
-          ],
-        ),
     );
   }
 }

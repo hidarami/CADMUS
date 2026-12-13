@@ -11,8 +11,9 @@ import 'about_section.dart';
 import 'blocked_people_screen.dart';
 import 'settings_section.dart';
 
-/// Settings screen — full-screen push, no back button (swipe left-to-right).
-/// Covers: Appearance, Privacy, Tracking, About.
+import '../../widgets/backup_sheet.dart';
+import 'fonts_screen.dart';
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -26,7 +27,6 @@ class SettingsScreen extends StatelessWidget {
     final mutedColor = AppColors.readableMuted(bg);
 
     return GestureDetector(
-      // Swipe left-to-right to go back (no back button — spec rule)
       onHorizontalDragEnd: (details) {
         if (details.primaryVelocity != null && details.primaryVelocity! > 300) {
           Navigator.of(context).pop();
@@ -37,10 +37,15 @@ class SettingsScreen extends StatelessWidget {
         body: SafeArea(
           child: CustomScrollView(
             slivers: [
-              // Header
+              const SliverToBoxAdapter(
+                  child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                          padding: EdgeInsets.only(left: 12),
+                          child: BackButton()))),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 28, 28, 8),
+                  padding: const EdgeInsets.fromLTRB(28, 4, 28, 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -55,7 +60,7 @@ class SettingsScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Make Cadmus yours.',
+                        'Reading, privacy and your writing.',
                         style: GoogleFonts.inter(
                           fontSize: 13,
                           color: mutedColor,
@@ -67,7 +72,49 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
 
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              const SliverToBoxAdapter(child: SizedBox(height: 20)),
+              SliverToBoxAdapter(
+                  child: SettingsSection(
+                label: 'APPEARANCE',
+                isDark: isDark,
+                bg: bg,
+                children: [
+                  SettingsToggleTile(
+                      icon: Icons.dark_mode_outlined,
+                      label: 'Dark mode',
+                      description: 'White text on a black page.',
+                      value: isDark,
+                      isDark: isDark,
+                      bg: bg,
+                      onChanged: (v) => appState.setDarkMode(v)),
+                  SettingsNavTile(
+                      icon: Icons.text_fields_rounded,
+                      label: 'Reading font',
+                      description: 'Choose a typeface for your pieces.',
+                      isDark: isDark,
+                      bg: bg,
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const FontsScreen()))),
+                ],
+              )),
+              const SliverToBoxAdapter(child: SizedBox(height: 20)),
+              SliverToBoxAdapter(
+                  child: SettingsSection(
+                label: 'YOUR WRITING',
+                isDark: isDark,
+                bg: bg,
+                children: [
+                  SettingsNavTile(
+                      icon: Icons.file_download_outlined,
+                      label: 'Backup & Export',
+                      description:
+                          'Save a full backup or export just the writing.',
+                      isDark: isDark,
+                      bg: bg,
+                      onTap: () => showBackupSheet(context)),
+                ],
+              )),
+              const SliverToBoxAdapter(child: SizedBox(height: 20)),
 
               // ── PRIVACY ──────────────────────────────────────────────
               SliverToBoxAdapter(
@@ -167,8 +214,7 @@ class SettingsScreen extends StatelessWidget {
               Navigator.pop(ctx);
               appState.setSanctuaryEnabled(false);
             },
-            child: Text('Turn Off',
-                style: TextStyle(color: AppColors.danger)),
+            child: Text('Turn Off', style: TextStyle(color: AppColors.danger)),
           ),
         ],
       ),
@@ -293,8 +339,7 @@ class SettingsScreen extends StatelessWidget {
               child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child:
-                Text('Remove', style: TextStyle(color: AppColors.danger)),
+            child: Text('Remove', style: TextStyle(color: AppColors.danger)),
           ),
         ],
       ),

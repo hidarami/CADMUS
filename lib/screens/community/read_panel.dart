@@ -22,10 +22,7 @@ import 'community_panel.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // READ PANEL
 // The community home. One hero per screen: the featured piece as a full-width
-// ink block with an S-curve bottom edge. Below it, a spring segmented control
-// (For you · Recent · Saved), a Publish pill, a fade-edged category chip row,
-// and the feed as squircle cards. Bicolor only — ink and paper, greys are ink
-// or paper at reduced strength.
+// ink block with an S-curve bottom edge. A sliding rule marks the active tab.
 // ─────────────────────────────────────────────────────────────────────────────
 
 String _readTime(String content) {
@@ -56,6 +53,7 @@ class ReadPanel extends StatefulWidget {
 
 class _ReadPanelState extends State<ReadPanel>
     with AutomaticKeepAliveClientMixin {
+  final _heroKey = GlobalKey();
   final ScrollController _scroll = ScrollController();
   bool _initialized = false;
   bool _inverted = false;
@@ -91,7 +89,9 @@ class _ReadPanelState extends State<ReadPanel>
   void _onScroll() {
     if (!mounted) return;
     final topPad = MediaQuery.of(context).padding.top;
-    final threshold = _heroHeight(context) - (topPad + 64);
+    final threshold =
+        (_heroKey.currentContext?.size?.height ?? _heroHeight(context)) -
+            (topPad + 64);
     final v = _scroll.offset < threshold;
     if (v != _inverted) {
       _inverted = v;
@@ -236,14 +236,15 @@ class _ReadPanelState extends State<ReadPanel>
       },
       child: CustomScrollView(
         controller: _scroll,
-        physics: const BouncingScrollPhysics(
+        physics: const ClampingScrollPhysics(
             parent: AlwaysScrollableScrollPhysics()),
         slivers: [
           SliverToBoxAdapter(
             child: ClipPath(
               clipper: const SCurveHeaderClipper(),
-              child: SizedBox(
-                height: heroH,
+              key: _heroKey,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: heroH),
                 child: _FeaturedHero(
                   pick: pick,
                   loading: state.feedLoading && feed.isEmpty,
@@ -256,30 +257,60 @@ class _ReadPanelState extends State<ReadPanel>
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SpringSegmentedControl(
-                      labels: _segments,
-                      index: _segment,
-                      onChanged: (i) => setState(() => _segment = i),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  _PublishPill(onTap: _openPublishSheet),
-                ],
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+              child: SpringSegmentedControl(
+                labels: _segments,
+                index: _segment,
+                onChanged: (i) => setState(() => _segment = i),
               ),
             ),
           ),
           if (_segment != 2)
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: _CategoryChips(
-                  selected: _selectedCategory,
-                  onChanged: (c) => setState(() => _selectedCategory = c),
-                ),
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
+                child: Row(children: [
+                  Expanded(
+                      child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: PopupMenuButton<String>(
+                      tooltip: Labels.allTopics,
+                      initialValue: _selectedCategory,
+                      onSelected: (value) =>
+                          setState(() => _selectedCategory = value),
+                      itemBuilder: (_) => [
+                        for (final topic in Labels.readCategories)
+                          CheckedPopupMenuItem(
+                            value: topic,
+                            checked: topic == _selectedCategory,
+                            child:
+                                Text(topic == 'All' ? Labels.allTopics : topic),
+                          ),
+                      ],
+                      child: SizedBox(
+                          height: 48,
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Flexible(
+                                child: Text(
+                                    _selectedCategory == 'All'
+                                        ? Labels.allTopics
+                                        : _selectedCategory,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                        fontSize: 13,
+                                        color: AppColors.ink,
+                                        fontWeight: FontWeight.w600))),
+                            Icon(Icons.expand_more,
+                                color: AppColors.ink, size: 18),
+                          ])),
+                    ),
+                  )),
+                  if (pick != null)
+                    TextButton.icon(
+                        onPressed: _openPublishSheet,
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        label: const Text(Labels.actionPublish)),
+                ]),
               ),
             ),
           if (_segment == 2 && state.continueReading.isNotEmpty) ...[
@@ -322,6 +353,8 @@ class _ReadPanelState extends State<ReadPanel>
               child: Center(child: CircularProgressIndicator()),
             )
           else if (items.isEmpty &&
+              !(_segment == 0 &&
+                  (_selectedCategory == 'All' || filtered.isNotEmpty)) &&
               !(_segment == 2 && state.continueReading.isNotEmpty))
             SliverToBoxAdapter(
               child: Padding(
@@ -329,7 +362,9 @@ class _ReadPanelState extends State<ReadPanel>
                 child: Text(
                   _segment == 2
                       ? 'Nothing saved yet.\nTap the bookmark on any piece to keep it here.'
-                      : 'Nothing here yet.',
+                      : _selectedCategory == 'All'
+                          ? 'Nothing here yet.'
+                          : 'No pieces in this topic yet.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.crimsonPro(
                     fontSize: 17,
@@ -347,7 +382,12 @@ class _ReadPanelState extends State<ReadPanel>
                 final entry = items[i];
                 return Padding(
                   padding: EdgeInsets.fromLTRB(
-                      20, _segment == 2 && state.continueReading.isNotEmpty ? 16 : 0, 20, 12),
+                      20,
+                      _segment == 2 && state.continueReading.isNotEmpty
+                          ? 16
+                          : 0,
+                      20,
+                      12),
                   child: _ReadEntryCard(
                     entry: entry,
                     onTap: () =>
@@ -391,11 +431,12 @@ class _FeaturedHero extends StatelessWidget {
     final entry = pick?.entry;
 
     final content = Padding(
-      padding: EdgeInsets.fromLTRB(24, topInset, 24, 40),
+      padding: EdgeInsets.fromLTRB(24, topInset + 12, 24, 54),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Spacer(),
           if (entry == null) ...[
             Text(
               Labels.tabRead.toUpperCase(),
@@ -493,12 +534,14 @@ class _FeaturedHero extends StatelessWidget {
             const SizedBox(height: 16),
             Row(
               children: [
-                UserAvatar(
-                  name: entry.authorLabel,
-                  userId: entry.userId,
-                  remoteImageUrl: entry.authorImageUrl,
-                  size: 30,
-                ),
+                entry.isAnonymous
+                    ? Icon(Icons.person_outline, size: 30, color: paper)
+                    : UserAvatar(
+                        name: entry.authorLabel,
+                        userId: entry.userId,
+                        remoteImageUrl: entry.authorImageUrl,
+                        size: 30,
+                      ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -527,6 +570,7 @@ class _FeaturedHero extends StatelessWidget {
                 Pressable(
                   onTap: onOpen,
                   child: Container(
+                    constraints: const BoxConstraints(minHeight: 44),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 22, vertical: 10),
                     decoration: BoxDecoration(
@@ -552,121 +596,7 @@ class _FeaturedHero extends StatelessWidget {
 
     return ColoredBox(
       color: ink,
-      child: entry == null
-          ? content
-          : Pressable(onTap: onOpen, child: content),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PUBLISH PILL
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _PublishPill extends StatelessWidget {
-  const _PublishPill({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Pressable(
-      onTap: onTap,
-      child: Container(
-        height: 46,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          color: AppColors.ink,
-          borderRadius: BorderRadius.circular(99),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.add_rounded, size: 16, color: AppColors.paper),
-            const SizedBox(width: 4),
-            Text(
-              Labels.actionPublish,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.paper,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// CATEGORY CHIPS
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _CategoryChips extends StatelessWidget {
-  const _CategoryChips({required this.selected, required this.onChanged});
-
-  final String selected;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = AppColors.ink;
-    final paper = AppColors.paper;
-    final cats = Labels.readCategories;
-    return SizedBox(
-      height: 36,
-      child: ShaderMask(
-        // Fade the right edge so a half-visible chip reads as "scrollable"
-        // instead of just clipped.
-        shaderCallback: (bounds) => LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [
-            Colors.black,
-            Colors.black,
-            Colors.transparent,
-          ],
-          stops: const [0.0, 0.88, 1.0],
-        ).createShader(bounds),
-        blendMode: BlendMode.dstIn,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.only(left: 20, right: 24),
-          itemCount: cats.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (_, i) {
-            final cat = cats[i];
-            final isSel = cat == selected;
-            return GestureDetector(
-              onTap: () => onChanged(cat),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: isSel ? ink : ink.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(
-                    color: isSel
-                        ? ink
-                        : ink.withValues(alpha: 0.12),
-                    width: 1,
-                  ),
-                ),
-                child: Text(
-                  cat,
-                  style: GoogleFonts.inter(
-                    fontSize: 12.5,
-                    fontWeight:
-                        isSel ? FontWeight.w600 : FontWeight.w400,
-                    color: isSel ? paper : ink.withValues(alpha: 0.6),
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
+      child: entry == null ? content : Pressable(onTap: onOpen, child: content),
     );
   }
 }
@@ -686,7 +616,7 @@ class _ReadEntryCard extends StatelessWidget {
     final ink = AppColors.ink;
     final muted = ink.withValues(alpha: 0.58);
     final state = context.watch<CommunityState>();
-    final author = entry.isOwner
+    final author = entry.isOwner && !entry.isAnonymous
         ? (state.profileDisplayName ?? entry.authorLabel)
         : entry.authorLabel;
     final bookmarked = state.isBookmarked(entry.id);
@@ -741,7 +671,9 @@ class _ReadEntryCard extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(
-            entry.title.isEmpty ? entry.preview(60).split('\n').first : entry.title,
+            entry.title.isEmpty
+                ? entry.preview(60).split('\n').first
+                : entry.title,
             style: GoogleFonts.crimsonPro(
               fontSize: 19,
               fontWeight: FontWeight.w700,
@@ -772,12 +704,14 @@ class _ReadEntryCard extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              UserAvatar(
-                name: author,
-                userId: entry.userId,
-                remoteImageUrl: entry.authorImageUrl,
-                size: 22,
-              ),
+              entry.isAnonymous
+                  ? Icon(Icons.person_outline, size: 22, color: ink)
+                  : UserAvatar(
+                      name: author,
+                      userId: entry.userId,
+                      remoteImageUrl: entry.authorImageUrl,
+                      size: 22,
+                    ),
               const SizedBox(width: 7),
               Flexible(
                 child: Text(
@@ -1032,8 +966,7 @@ class _SetupRequired extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'Community features need a Cadmus Worker API.\nSet CLOUDFLARE_API_URL at build time\n(see CLOUDFLARE_SETUP.md).',
-              style: GoogleFonts.inter(
-                  fontSize: 13, color: muted, height: 1.6),
+              style: GoogleFonts.inter(fontSize: 13, color: muted, height: 1.6),
             ),
           ],
         ),

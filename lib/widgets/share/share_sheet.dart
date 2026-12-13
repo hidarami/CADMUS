@@ -14,28 +14,20 @@ import '../../services/cloudflare_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/motion.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// SHARE SHEET — one implementation, used by the community viewer, the
-// reflections viewer and the local reader. Generates Editorial, Magazine,
-// Quote Story and Paper cards; the shared text always carries the piece
-// link (https://<worker>/p/<id>), and every card prints the short link in
-// its footer. Bicolor only: cards are captured side-by-side in either mode,
-// so they use the fixed black/white pair rather than mode-swapping ink/paper.
-// ─────────────────────────────────────────────────────────────────────────────
+import '../spring_segmented.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// SHARE SHEET — generates editorial card formats for social sharing
-// Matches the design board: Editorial, Magazine, Quote Story, Paper
-// ─────────────────────────────────────────────────────────────────────────────
+// Links belong to public pieces and travel separately from the artwork.
 
 class SanctuaryShareSheet extends StatefulWidget {
   final PublishedEntry entry;
   final bool isDark;
+  final bool published;
   final String? profileImagePath;
   const SanctuaryShareSheet(
       {super.key,
       required this.entry,
       required this.isDark,
+      this.published = false,
       this.profileImagePath});
 
   @override
@@ -45,7 +37,9 @@ class SanctuaryShareSheet extends StatefulWidget {
 class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
   int _selected = 0; // 0=Editorial, 1=Magazine, 2=Quote, 3=Paper
   bool _sharing = false;
-  final _previewKey = GlobalKey();
+  final _pages = PageController();
+  final _previewKeys = List.generate(4, (_) => GlobalKey());
+  bool _copied = false;
   late TextEditingController _quoteTextCtrl;
   int _quoteAspect = 0; // 0 = 1:1 square, 1 = 3:4 portrait
 
@@ -57,63 +51,59 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
 
   @override
   void dispose() {
+    _pages.dispose();
     _quoteTextCtrl.dispose();
     super.dispose();
   }
 
   /// The public landing-page URL for this piece ('' when offline/unconfigured).
-  String get _link => CloudflareService.instance.pieceUrl(widget.entry.id);
+  String get _link => widget.published
+      ? CloudflareService.instance.pieceUrl(widget.entry.id)
+      : '';
 
   Future<void> _copyLink() async {
     final link = _link;
     if (link.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: link));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Link copied. Instagram Stories: paste it as a link sticker — '
-          'an uploaded image itself cannot be clickable.',
-        ),
-      ),
-    );
+    setState(() => _copied = true);
   }
 
-  Widget _buildCard() {
-    switch (_selected) {
+  Widget _buildCard(int index) {
+    switch (index) {
       case 0:
         return _EditorialShareCard(
-            entry: widget.entry,
-            profileImagePath: widget.profileImagePath,
-            shareLink: _link);
+            entry: widget.entry, profileImagePath: widget.profileImagePath);
       case 1:
         return _MagazineShareCard(
-            entry: widget.entry,
-            profileImagePath: widget.profileImagePath,
-            shareLink: _link);
+            entry: widget.entry, profileImagePath: widget.profileImagePath);
       case 2:
         return _QuoteShareCard(
             entry: widget.entry,
             profileImagePath: widget.profileImagePath,
             customText: _quoteTextCtrl.text,
-            isSquare: _quoteAspect == 0,
-            shareLink: _link);
+            isSquare: _quoteAspect == 0);
       default:
         return _PaperShareCard(
             entry: widget.entry,
             profileImagePath: widget.profileImagePath,
-            customText: _quoteTextCtrl.text,
-            shareLink: _link);
+            customText: _quoteTextCtrl.text);
     }
   }
 
   Future<void> _shareCard() async {
+    if (_sharing ||
+        !_pages.hasClients ||
+        _pages.position.isScrollingNotifier.value) {
+      return;
+    }
     setState(() => _sharing = true);
     try {
-      await Future.delayed(const Duration(milliseconds: 150));
+      await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
-      final boundary = _previewKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
+      final boundary = _previewKeys[_selected]
+          .currentContext
+          ?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) {
         setState(() => _sharing = false);
         return;
@@ -121,6 +111,7 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
 
       final image = await boundary.toImage(pixelRatio: 3.0);
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
       if (byteData == null) {
         setState(() => _sharing = false);
         return;
@@ -141,39 +132,29 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
         sharePositionOrigin = box.localToGlobal(Offset.zero) & box.size;
       }
 
-      // Upload the rendered card to R2 (via the Worker) so the shared text
-      // carries a hosted image link; on failure we still share the local file.
-      String? shareUrl;
-      try {
-        shareUrl = await CloudflareService.instance
-            .uploadShareCard(file.path, widget.entry.id);
-      } catch (_) {
-        // Upload failed — we still have the local image file to share.
-      }
-
-      if (!mounted) return;
-
-      // IMPORTANT: invoke the OS share sheet BEFORE popping this bottom
-      // sheet. Popping first was tearing down the widget right as the
-      // share sheet tried to appear, so it silently never showed up.
-      // The shared text always carries the piece link, plus the hosted
-      // card image URL when the upload succeeded.
+      // Share the local image directly. A private piece has no public URL.
       final link = _link;
       final shareText = <String>[
         if (widget.entry.title.isNotEmpty) widget.entry.title,
         if (link.isNotEmpty) link,
-        if (shareUrl != null) shareUrl,
       ].join('\n');
-      await Share.shareXFiles(
+      final result = await Share.shareXFiles(
         [XFile(file.path, mimeType: 'image/png')],
         text: shareText.isEmpty ? null : shareText,
         subject: widget.entry.title.isEmpty ? 'Cadmus' : widget.entry.title,
         sharePositionOrigin: sharePositionOrigin,
       );
 
-      if (mounted) Navigator.pop(context);
+      if (mounted &&
+          result.status == ShareResultStatus.success &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
+      }
     } catch (e) {
-      debugPrint('[SanctuaryShare] $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not share the image. Please try again.')));
+      }
     }
     if (mounted) setState(() => _sharing = false);
   }
@@ -184,339 +165,229 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
     final textColor = widget.isDark ? AppColors.textDark : AppColors.textLight;
     final mutedColor =
         widget.isDark ? AppColors.mutedDark : AppColors.mutedLight;
-    final bottomPad = MediaQuery.of(context).padding.bottom;
-    final cardW = MediaQuery.of(context).size.width - 40;
-    // Dynamic card height per format and sub-option
-    final double cardH;
-    if (_selected == 2) {
-      // Quote Story: 1:1 or 3:4
-      cardH = _quoteAspect == 0 ? cardW : cardW * 4.0 / 3.0;
-    } else if (_selected == 3) {
-      // Paper: 2:3 portrait
-      cardH = cardW * 3.0 / 2.0;
-    } else if (_selected == 1) {
-      // Magazine: taller now that it carries excerpt + meta + link.
-      cardH = cardW * 0.72;
-    } else {
-      cardH = 200.0;
-    }
+    final previewHeight =
+        (MediaQuery.sizeOf(context).height * .37).clamp(210.0, 360.0);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // ── Drag handle ──────────────────────────────────────
-              const SizedBox(height: 12),
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: mutedColor.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ── Header ───────────────────────────────────────────
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text('Share beautifully',
-                    style: GoogleFonts.crimsonPro(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: textColor)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 2, 24, 12),
-                child: Text('Choose a card format.',
-                    style: GoogleFonts.inter(fontSize: 12, color: mutedColor)),
-              ),
-
-              // ── Format tabs ──────────────────────────────────────
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(children: [
-                  _ShareTab(
-                    label: 'Editorial',
-                    icon: Icons.auto_stories_outlined,
-                    selected: _selected == 0,
-                    onTap: () => setState(() => _selected = 0),
-                  ),
-                  _ShareTab(
-                    label: 'Magazine',
-                    icon: Icons.photo_library_outlined,
-                    selected: _selected == 1,
-                    onTap: () => setState(() => _selected = 1),
-                  ),
-                  _ShareTab(
-                    label: 'Quote Story',
-                    icon: Icons.format_quote_rounded,
-                    selected: _selected == 2,
-                    onTap: () => setState(() => _selected = 2),
-                  ),
-                  _ShareTab(
-                    label: 'Paper',
-                    icon: Icons.article_outlined,
-                    selected: _selected == 3,
-                    onTap: () => setState(() => _selected = 3),
-                  ),
-                ]),
-              ),
-              const SizedBox(height: 14),
-
-              // ── Aspect ratio picker for Quote Story ──────────────
-              if (_selected == 2) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('ASPECT RATIO',
-                          style: GoogleFonts.inter(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: mutedColor,
-                              letterSpacing: 1.5)),
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        _SizeChip(
-                          label: '1 : 1  Square',
-                          selected: _quoteAspect == 0,
-                          onTap: () => setState(() => _quoteAspect = 0),
-                          mutedColor: mutedColor,
-                        ),
-                        const SizedBox(width: 10),
-                        _SizeChip(
-                          label: '3 : 4  Portrait',
-                          selected: _quoteAspect == 1,
-                          onTap: () => setState(() => _quoteAspect = 1),
-                          mutedColor: mutedColor,
-                        ),
-                      ]),
-                    ],
-                  ),
-                ),
-              ],
-
-              // ── Custom text editor for Quote / Paper formats ──────
-              if (_selected == 2 || _selected == 3)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'EDIT QUOTE TEXT',
-                        style: GoogleFonts.inter(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: mutedColor,
-                            letterSpacing: 1.5),
-                      ),
-                      const SizedBox(height: 6),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: widget.isDark
-                              ? Colors.white.withValues(alpha: 0.06)
-                              : Colors.black.withValues(alpha: 0.04),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                              color: widget.isDark
-                                  ? Colors.white.withValues(alpha: 0.1)
-                                  : Colors.black.withValues(alpha: 0.08)),
-                        ),
-                        child: TextField(
-                          controller: _quoteTextCtrl,
-                          maxLines: 4,
-                          minLines: 2,
-                          onChanged: (_) => setState(() {}),
-                          style: GoogleFonts.crimsonPro(
-                              fontSize: 14, color: textColor, height: 1.6),
-                          decoration: InputDecoration(
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.all(12),
-                            hintText: 'Enter quote text for the card...',
-                            hintStyle: GoogleFonts.inter(
-                                fontSize: 13,
-                                color: mutedColor,
-                                fontStyle: FontStyle.italic),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              // ── Card preview (also the capture target) ───────────
-              // Swipe the preview sideways to cycle formats (tabs still work).
-              GestureDetector(
-                onHorizontalDragEnd: (d) {
-                  final v = d.primaryVelocity ?? 0;
-                  if (v < -300) {
-                    setState(() => _selected = (_selected + 1) % 4);
-                  } else if (v > 300) {
-                    setState(() => _selected = (_selected + 3) % 4);
-                  }
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: RepaintBoundary(
-                      key: _previewKey,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 280),
-                        curve: const SpringCurve(stiffness: 170, seconds: 0.28),
-                        height: cardH,
-                        child: _buildCard(),
+    return Padding(
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: Container(
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // ── Drag handle ──────────────────────────────────────
+                  const SizedBox(height: 12),
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: mutedColor.withValues(alpha: 0.3),
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ),
-                ),
-              ),
+                  const SizedBox(height: 16),
 
-              // ── Format hint ──────────────────────────────────────
-              if (_selected == 2 || _selected == 3)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-                  child: Text(
-                      _selected == 2
-                          ? 'Great for Instagram & TikTok Stories'
-                          : 'Great for portrait sharing · 2:3 ratio',
-                      style: GoogleFonts.inter(
-                          fontSize: 10,
-                          color: mutedColor,
-                          fontStyle: FontStyle.italic)),
-                ),
-              const SizedBox(height: 16),
-
-              // ── Share image + Copy link ──────────────────────────
-              Padding(
-                padding: EdgeInsets.fromLTRB(24, 0, 24, bottomPad + 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Pressable(
-                        onTap: _sharing ? null : _shareCard,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          decoration: BoxDecoration(
-                            color: AppColors.ink,
-                            borderRadius: BorderRadius.circular(14),
+                  Text('Share a piece',
+                      style: GoogleFonts.crimsonPro(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          color: textColor)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: SpringSegmentedControl(
+                      labels: const ['Editorial', 'Magazine', 'Quote', 'Paper'],
+                      index: _selected,
+                      onChanged: (i) {
+                        FocusScope.of(context).unfocus();
+                        _pages.jumpToPage(i);
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: previewHeight,
+                    child: PageView.builder(
+                      controller: _pages,
+                      itemCount: 4,
+                      onPageChanged: (i) => setState(() => _selected = i),
+                      itemBuilder: (context, index) {
+                        final height = [
+                          224.0,
+                          252.0,
+                          _quoteAspect == 0 ? 360.0 : 480.0,
+                          540.0
+                        ][index];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: FittedBox(
+                            fit: BoxFit.contain,
+                            child: DecoratedBox(
+                              position: DecorationPosition.foreground,
+                              decoration: BoxDecoration(
+                                  border: Border.all(
+                                      color: textColor.withValues(alpha: .2))),
+                              child: RepaintBoundary(
+                                key: _previewKeys[index],
+                                child: SizedBox(
+                                    width: 360,
+                                    height: height,
+                                    child: MediaQuery.withNoTextScaling(
+                                        child: _buildCard(index))),
+                              ),
+                            ),
                           ),
-                          child: Center(
-                            child: _sharing
-                                ? SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 1.5,
-                                        color: AppColors.paper))
-                                : Row(mainAxisSize: MainAxisSize.min, children: [
-                                    Icon(Icons.ios_share_outlined,
-                                        size: 16, color: AppColors.paper),
-                                    const SizedBox(width: 8),
-                                    Text('Share image',
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  if (_selected == 2)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                      child: SpringSegmentedControl(
+                        labels: const ['Square  1:1', 'Portrait  3:4'],
+                        index: _quoteAspect,
+                        onChanged: (i) => setState(() => _quoteAspect = i),
+                      ),
+                    ),
+
+                  // ── Custom text editor for Quote / Paper formats ──────
+                  if (_selected == 2 || _selected == 3)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'EXCERPT',
+                            style: GoogleFonts.inter(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: mutedColor,
+                                letterSpacing: 1.5),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            decoration: BoxDecoration(
+                              color: widget.isDark
+                                  ? Colors.white.withValues(alpha: 0.06)
+                                  : Colors.black.withValues(alpha: 0.04),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                  color: widget.isDark
+                                      ? Colors.white.withValues(alpha: 0.1)
+                                      : Colors.black.withValues(alpha: 0.08)),
+                            ),
+                            child: TextField(
+                              controller: _quoteTextCtrl,
+                              maxLines: 4,
+                              minLines: 2,
+                              onChanged: (_) => setState(() {}),
+                              style: GoogleFonts.crimsonPro(
+                                  fontSize: 14, color: textColor, height: 1.6),
+                              decoration: InputDecoration(
+                                border: InputBorder.none,
+                                contentPadding: const EdgeInsets.all(12),
+                                hintText: 'Enter quote text for the card...',
+                                hintStyle: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    color: mutedColor,
+                                    fontStyle: FontStyle.italic),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                  const SizedBox(height: 16),
+
+                  // ── Share image + Copy link ──────────────────────────
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Pressable(
+                            onTap: _sharing ? null : _shareCard,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              decoration: BoxDecoration(
+                                color: AppColors.ink,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Center(
+                                child: _sharing
+                                    ? SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 1.5,
+                                            color: AppColors.paper))
+                                    : Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                            Icon(Icons.ios_share_outlined,
+                                                size: 16,
+                                                color: AppColors.paper),
+                                            const SizedBox(width: 8),
+                                            Text('Share image',
+                                                style: GoogleFonts.inter(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: AppColors.paper)),
+                                          ]),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_link.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          Pressable(
+                            onTap: _link.isEmpty ? null : _copyLink,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 18, vertical: 14),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                    color:
+                                        AppColors.ink.withValues(alpha: 0.3)),
+                              ),
+                              child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.link_rounded,
+                                        size: 16,
+                                        color: AppColors.ink
+                                            .withValues(alpha: 0.7)),
+                                    const SizedBox(width: 6),
+                                    Text(_copied ? 'Copied' : 'Copy link',
                                         style: GoogleFonts.inter(
                                             fontSize: 14,
                                             fontWeight: FontWeight.w600,
-                                            color: AppColors.paper)),
+                                            color: AppColors.ink)),
                                   ]),
+                            ),
                           ),
-                        ),
-                      ),
+                        ],
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    Pressable(
-                      onTap: _link.isEmpty ? null : _copyLink,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 14),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                              color: AppColors.ink.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(Icons.link_rounded,
-                              size: 16,
-                              color: AppColors.ink.withValues(alpha: 0.7)),
-                          const SizedBox(width: 6),
-                          Text('Copy link',
-                              style: GoogleFonts.inter(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.ink)),
-                        ]),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Format tab pill ───────────────────────────────────────────────────────────
-
-class _ShareTab extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-  const _ShareTab(
-      {required this.label,
-      required this.icon,
-      required this.selected,
-      required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color:
-              selected ? AppColors.accent.withValues(alpha: 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-              color: selected
-                  ? AppColors.accent.withValues(alpha: 0.5)
-                  : AppColors.ink.withValues(alpha: 0.25)),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon,
-              size: 13,
-              color: selected
-                  ? AppColors.accent
-                  : AppColors.ink.withValues(alpha: 0.55)),
-          const SizedBox(width: 5),
-          Text(label,
-              style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected
-                      ? AppColors.accent
-                      : AppColors.ink.withValues(alpha: 0.55))),
-        ]),
-      ),
-    );
+        ));
   }
 }
 
@@ -528,8 +399,9 @@ class _SanctuaryMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color =
-        light ? Colors.white.withValues(alpha: 0.55) : AppColors.black.withValues(alpha: 0.58);
+    final color = light
+        ? Colors.white.withValues(alpha: 0.55)
+        : AppColors.black.withValues(alpha: 0.58);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(Icons.edit_note_rounded, size: 10, color: color),
       const SizedBox(width: 4),
@@ -548,9 +420,7 @@ class _SanctuaryMark extends StatelessWidget {
 class _EditorialShareCard extends StatelessWidget {
   final PublishedEntry entry;
   final String? profileImagePath;
-  final String shareLink;
-  const _EditorialShareCard(
-      {required this.entry, this.profileImagePath, this.shareLink = ''});
+  const _EditorialShareCard({required this.entry, this.profileImagePath});
 
   @override
   Widget build(BuildContext context) {
@@ -560,7 +430,8 @@ class _EditorialShareCard extends StatelessWidget {
     const catColor = AppColors.black;
     final authorInitial =
         entry.authorLabel.isNotEmpty ? entry.authorLabel[0].toUpperCase() : 'A';
-    final hasProfileImage = profileImagePath != null &&
+    final hasProfileImage = !entry.isAnonymous &&
+        profileImagePath != null &&
         profileImagePath!.isNotEmpty &&
         File(profileImagePath!).existsSync();
 
@@ -638,35 +509,28 @@ class _EditorialShareCard extends StatelessWidget {
                   ]),
                   const SizedBox(height: 6),
                   const _SanctuaryMark(),
-                  if (shareLink.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(shareLink,
-                        style: GoogleFonts.inter(
-                            fontSize: 7,
-                            color: AppColors.black.withValues(alpha: 0.45)),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
-                  ],
                 ],
               ),
             ),
           ),
-          // Right: header image or gradient
+          // Give pieces without a cover a typographic initial.
           Expanded(
             flex: 45,
             child: hasImage
                 ? Image.file(File(entry.headerImage!), fit: BoxFit.cover)
-                : Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [AppColors.black, Color(0xFF2B2B2B)],
-                      ),
-                    ),
+                : ColoredBox(
+                    color: AppColors.black,
                     child: Center(
-                        child: Icon(Icons.nightlight_rounded,
-                            size: 32, color: Colors.white.withValues(alpha: 0.15))),
+                        child: Text(
+                      (entry.title.trim().isEmpty
+                              ? entry.authorLabel
+                              : entry.title.trim())
+                          .characters
+                          .first
+                          .toUpperCase(),
+                      style: GoogleFonts.crimsonPro(
+                          fontSize: 112, color: AppColors.white, height: 1),
+                    )),
                   ),
           ),
         ],
@@ -680,9 +544,7 @@ class _EditorialShareCard extends StatelessWidget {
 class _MagazineShareCard extends StatelessWidget {
   final PublishedEntry entry;
   final String? profileImagePath;
-  final String shareLink;
-  const _MagazineShareCard(
-      {required this.entry, this.profileImagePath, this.shareLink = ''});
+  const _MagazineShareCard({required this.entry, this.profileImagePath});
 
   @override
   Widget build(BuildContext context) {
@@ -703,22 +565,17 @@ class _MagazineShareCard extends StatelessWidget {
         // Background
         hasImage
             ? Image.file(File(entry.headerImage!), fit: BoxFit.cover)
-            : Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [AppColors.black, Color(0xFF212121)],
-                  ),
-                ),
-              ),
+            : const ColoredBox(color: AppColors.black),
         // Scrim
         Container(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Colors.black.withValues(alpha: 0.90)],
+              colors: [
+                Colors.transparent,
+                Colors.black.withValues(alpha: 0.90)
+              ],
               stops: const [0.25, 1.0],
             ),
           ),
@@ -776,18 +633,9 @@ class _MagazineShareCard extends StatelessWidget {
                       color: Colors.white.withValues(alpha: 0.75),
                       fontWeight: FontWeight.w500)),
               const SizedBox(height: 6),
-              Row(children: [
-                Expanded(
-                  child: Text(shareLink,
-                      style: GoogleFonts.inter(
-                          fontSize: 7,
-                          color: Colors.white.withValues(alpha: 0.55)),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                ),
-                const SizedBox(width: 8),
-                const _SanctuaryMark(light: true),
-              ]),
+              const Align(
+                  alignment: Alignment.centerRight,
+                  child: _SanctuaryMark(light: true)),
             ],
           ),
         ),
@@ -823,57 +671,13 @@ class _AutoFitText extends StatelessWidget {
         textDirection: ui.TextDirection.ltr,
         maxLines: null,
       )..layout(maxWidth: constraints.maxWidth);
-      if (tp.height <= constraints.maxHeight) break;
+      final fits = tp.height <= constraints.maxHeight;
+      tp.dispose();
+      if (fits) break;
       fontSize -= 0.5;
       style = baseStyle.copyWith(fontSize: fontSize);
     }
     return Text(text, style: style);
-  }
-}
-
-// ── Size chip for aspect ratio selector ───────────────────────────────────────
-
-class _SizeChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Color mutedColor;
-
-  const _SizeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    required this.mutedColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color:
-              selected ? AppColors.accent.withValues(alpha: 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected
-                ? AppColors.accent.withValues(alpha: 0.5)
-                : mutedColor.withValues(alpha: 0.3),
-            width: 1.5,
-          ),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 12,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? AppColors.accent : mutedColor,
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -884,14 +688,12 @@ class _QuoteShareCard extends StatelessWidget {
   final String? profileImagePath;
   final String? customText;
   final bool isSquare; // true = 1:1, false = 3:4
-  final String shareLink;
 
   const _QuoteShareCard({
     required this.entry,
     this.profileImagePath,
     this.customText,
     this.isSquare = false,
-    this.shareLink = '',
   });
 
   @override
@@ -922,7 +724,7 @@ class _QuoteShareCard extends StatelessWidget {
               builder: (ctx, constraints) => _AutoFitText(
                 text: quote,
                 baseStyle: GoogleFonts.crimsonPro(
-                    fontSize: isSquare ? 15 : 17,
+                    fontSize: isSquare ? 23 : 26,
                     color: AppColors.white,
                     height: 1.75),
                 constraints: constraints,
@@ -948,15 +750,6 @@ class _QuoteShareCard extends StatelessWidget {
                   letterSpacing: 1.2),
             ),
           ],
-          if (shareLink.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(shareLink,
-                style: GoogleFonts.inter(
-                    fontSize: 8,
-                    color: AppColors.white.withValues(alpha: 0.45)),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-          ],
         ],
       ),
     );
@@ -969,13 +762,9 @@ class _PaperShareCard extends StatelessWidget {
   final PublishedEntry entry;
   final String? profileImagePath;
   final String? customText;
-  final String shareLink;
 
   const _PaperShareCard(
-      {required this.entry,
-      this.profileImagePath,
-      this.customText,
-      this.shareLink = ''});
+      {required this.entry, this.profileImagePath, this.customText});
 
   @override
   Widget build(BuildContext context) {
@@ -1012,8 +801,7 @@ class _PaperShareCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Container(
-              height: 0.5,
-              color: AppColors.black.withValues(alpha: 0.12)),
+              height: 0.5, color: AppColors.black.withValues(alpha: 0.12)),
           const SizedBox(height: 12),
           // Auto-sized body text to fill remaining card space
           Expanded(
@@ -1021,33 +809,25 @@ class _PaperShareCard extends StatelessWidget {
               builder: (ctx, constraints) => _AutoFitText(
                 text: bodyText,
                 baseStyle: GoogleFonts.crimsonPro(
-                    fontSize: 13, color: AppColors.black.withValues(alpha: 0.58), height: 1.65),
+                    fontSize: 19,
+                    color: AppColors.black.withValues(alpha: 0.8),
+                    height: 1.65),
                 constraints: constraints,
               ),
             ),
           ),
           const SizedBox(height: 10),
           Row(children: [
-            Text(entry.authorLabel,
-                style: GoogleFonts.inter(
-                    fontSize: 8,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.black)),
-            const Spacer(),
+            Expanded(
+                child: Text(entry.authorLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.black))),
             const _SanctuaryMark(),
           ]),
-          if (shareLink.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(shareLink,
-                  style: GoogleFonts.inter(
-                      fontSize: 7,
-                      color: AppColors.black.withValues(alpha: 0.45)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-            ),
-          ],
         ],
       ),
     );

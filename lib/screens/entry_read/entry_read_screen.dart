@@ -280,6 +280,7 @@ class _PublishedStatsPillState extends State<_PublishedStatsPill> {
       backgroundColor: Colors.transparent,
       builder: (_) => SanctuaryShareSheet(
         entry: pubEntry,
+        published: _pub != null,
         isDark: dark,
         profileImagePath: profileImagePath,
       ),

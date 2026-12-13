@@ -214,7 +214,7 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => SanctuaryShareSheet(
-          entry: asPublished, isDark: dark, profileImagePath: profileImagePath),
+          entry: asPublished, isDark: dark, profileImagePath: asPublished.userId == CloudflareService.instance.userId ? profileImagePath : null),
     );
   }
 
