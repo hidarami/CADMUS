@@ -1,0 +1,39 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// DESIGN TOKENS
+// The few sizes everything is built from. New work should take its radii,
+// spacing and type sizes from here instead of inventing numbers; existing
+// screens predate the file and still carry their literals (migrating them
+// is cosmetic churn, so it happens as screens are touched).
+// ─────────────────────────────────────────────────────────────────────────────
+
+class Tokens {
+  Tokens._();
+
+  // ── Corner radii ───────────────────────────────────────────────────────────
+  static const double radiusSmall = 4;
+  static const double radiusMedium = 12;
+  static const double radiusCard = 16;
+  static const double radiusLarge = 24;
+  static const double radiusFull = 999;
+
+  // ── Spacing (steps of 4) ───────────────────────────────────────────────────
+  static const double space4 = 4;
+  static const double space8 = 8;
+  static const double space12 = 12;
+  static const double space16 = 16;
+  static const double space20 = 20;
+  static const double space24 = 24;
+  static const double space32 = 32;
+  static const double space40 = 40;
+  static const double space48 = 48;
+
+  // Minimum comfortable touch target.
+  static const double touchTarget = 44;
+
+  // ── Type sizes ─────────────────────────────────────────────────────────────
+  static const double typeCaption = 11;
+  static const double typeBody = 13;
+  static const double typeTitle = 17;
+  static const double typeHeadline = 24;
+  static const double typeDisplay = 34;
+}

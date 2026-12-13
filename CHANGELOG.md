@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.0.0] — 2026-12-13
+
 ### Redesign: write anything, private first
 
 **Added**
@@ -62,7 +64,76 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Minimalist Mode, the tutorial overlay, onboarding slides and the mode-choice
   screen, per-collection theme lock, "Proof of Work" time tracking and its
   display, banner-ratio picker, confetti, neumorphic widgets, and several
-  unused screens and widgets.
+  unused screens and widgets. (A later merge resurrected some of these
+  files unreachable from `main.dart`; they are deleted again so
+  `flutter analyze` is clean.)
+
+### Changed (Read panel, featured, saved — round 3)
+
+- **Read panel redesigned** (`lib/screens/community/read_panel.dart`): the
+  big header is gone. The hero is the featured piece — a full-width ink
+  block with an S-curve bottom edge. Below it, a spring segmented control
+  (For you · Recent · Saved), a Publish pill, a fade-edged category chip
+  row, and squircle feed cards. `community_panel.dart` now holds only the
+  publish and auth sheets. `InkButton` gained a paper ring and the
+  sun/moon glyph flips to paper while the hero is under the top bar.
+- **Featured is decided by the server** (`GET /featured/ranked`): eligible
+  pieces (≥150 words, last 14 days, not hidden, not reported by 3+) ranked
+  by `(appreciations*2 + comments*3 + uniqueViews*0.25) / (ageHours+6)^1.3`,
+  one per author, with a newest-piece fallback so the hero is never empty.
+  Rules documented in `product.md`. Editorial pins now require the
+  `ADMIN_USER_IDS` env var (previously any signed-in user could pin).
+  The app keeps the same ranking as an offline fallback.
+- **Saved works offline and survives restarts**: bookmarking now stores a
+  snapshot of the piece, refreshed from the feed/server when available.
+  The Saved segment leads with **Continue reading** (3%–97% read, most
+  recent first, thin progress bar); reading progress is recorded from the
+  entry viewer.
+- **Avatars always open the author's profile** (`UserAvatar` gained a
+  default profile tap for non-self avatars) in bicolor ink/paper. The
+  profile sheet is restyled with squircle cards.
+- `tool/agent/` offline analyzer now runs on Windows (Windows Dart SDK,
+  proper file URIs, fixed path-separator bug in `check.py`).
+
+### Changed (profile, share, moderation, fluid system — round 4)
+
+- **Featured is now scheduled:** a Worker cron (every 6 hours) recomputes
+  the score ranking and stores the pick (`featured_current`); every pick
+  is recorded (`featured_history`) so authors rotate. An editorial pin
+  (`ADMIN_USER_IDS` only) still overrides. Setup guide in
+  `CLOUDFLARE_SETUP.md`.
+- **Profile (You) redesigned** to match Read: ink S-curve header (avatar,
+  name, bio, three stats), Publications/Saved/Replies segmented control,
+  and one overflow holding every edit action including sign out.
+- **Share sheet consolidated** into `lib/widgets/share/` (one
+  implementation for all readers), restyled bicolor; the Magazine card
+  now carries excerpt, author, date, read time and the short link in its
+  footer (all formats print the link). Swipe the preview to cycle
+  formats; **Share image** and **Copy link** actions (the shared text
+  always includes the piece link). New `app_links` dependency.
+- **Piece links:** `https://<worker>/p/<id>` serves an Open-Graph landing
+  page with an app intent; Android App Links are wired (manifest host +
+  `ANDROID_CERT_SHA256` — see the setup guide). Tapping a link opens the
+  piece in the app.
+- **Moderation:** report (piece/reply/comment/user, one per reporter) and
+  block (local + synced). Three distinct open reports hide a piece from
+  feed and featured automatically. Blocked authors vanish from feed,
+  hero, comments and replies; unblock in Settings → Blocked people.
+  Runbook: `docs/MODERATION.md`.
+- **Fluid system applied** to Shelf, Collection, Settings, Fonts, Search,
+  Backup and auth sheets (`Surface`, `Pressable`, squircle sheets); page
+  pushes now glide on a critically damped spring theme-wide.
+- **Zero hues left in `lib/`**: cover palettes, avatar fallbacks,
+  highlight swatches and gradients are neutral black/white steps.
+- **Reading fonts** are a curated shortlist (Crimson Pro, EB Garamond,
+  Lora, Spectral, DM Sans in `AppTypography.curatedReadingFonts`); the
+  reader gained an **Aa sheet** with live preview (font + size). The
+  publish sheet now suggests a category from the piece's own words and
+  explains what "Publish anonymously" shows readers. Design tokens live
+  in `lib/theme/tokens.dart`.
+- The last analyzer warning (`UNAWAITED_RETURN_IN_TRY_BLOCK`) is fixed —
+  `flutter analyze` / offline analyzer report 0 real issues. Root junk
+  files (`analyze_check.txt`, `gitstatus.txt`) deleted.
 
 ### Added
 - `lib/config/env.dart` — central configuration layer. `--dart-define` values

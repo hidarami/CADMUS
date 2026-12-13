@@ -220,12 +220,12 @@ class _ReflectionEditorScreenState extends State<ReflectionEditorScreen> {
                     decoration: BoxDecoration(
                       color: _canPublish
                           ? AppColors.accent.withValues(alpha: 0.12)
-                          : Colors.grey.withValues(alpha: 0.08),
+                          : AppColors.ink.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                           color: _canPublish
                               ? AppColors.accent.withValues(alpha: 0.4)
-                              : Colors.grey.withValues(alpha: 0.2)),
+                              : AppColors.ink.withValues(alpha: 0.2)),
                     ),
                     child: _saving
                         ? SizedBox(
@@ -453,7 +453,7 @@ class ReflectionOnCard extends StatelessWidget {
                               gradient: LinearGradient(
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
-                                colors: [Color(0xFF0D1A28), Color(0xFF1A3045)],
+                                colors: [Color(0xFF000000), Color(0xFF2B2B2B)],
                               ),
                             ),
                             child: const Icon(Icons.auto_stories_outlined,

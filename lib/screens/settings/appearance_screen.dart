@@ -45,8 +45,12 @@ class AppearanceScreen extends StatelessWidget {
                     children: [
                       GestureDetector(
                         onTap: () => Navigator.of(context).pop(),
-                        child: Icon(Icons.chevron_left_rounded,
-                            size: 28, color: mutedColor),
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Icon(Icons.chevron_left_rounded,
+                              size: 28, color: mutedColor),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       Padding(

@@ -35,9 +35,10 @@ cheapest possible bug filter.
 - [ ] Signed release keystore configured via GitHub secrets
 - [ ] App icon: run `python3 tool/generate_icons.py` (writes every platform
       size), or `dart run flutter_launcher_icons` for the Android/iOS sets
-- [ ] **User-generated content:** the community needs a way to report a piece
-      and to block an author before it ships to Google Play. This is not
-      built yet.
+- [x] **User-generated content:** report (piece, reply, comment, user) and
+      block (author) are built — see `docs/MODERATION.md` for the runbook.
+      Test on a device before release: report requires sign-in; a piece
+      reported open by 3 distinct people leaves the feed automatically.
 - [ ] Privacy Policy URL ready for Play Console (host `PRIVACY.md`, e.g. via
       the GitHub Pages site)
 - [ ] Screenshots captured for store listing (also referenced from `README.md`)
@@ -50,6 +51,20 @@ cheapest possible bug filter.
 - [ ] Confirm GitHub Actions built and attached the APK to the new Release
 - [ ] Update the download website (`docs/index.html`) version label if shown
 - [ ] Announce 🎉
+
+## Backend (apply before release)
+
+- [ ] Re-apply the schema so the live D1 has the moderation and scheduled
+      featured tables: `npx wrangler d1 execute cadmus-db --remote --file=schema.sql`
+      (idempotent — `CREATE TABLE IF NOT EXISTS`)
+- [ ] Deploy the Worker (`npx wrangler deploy`) — activates the 6-hour
+      featured cron and `/p/<id>` landing pages
+- [ ] Make yourself admin: `npx wrangler secret put ADMIN_USER_IDS`
+      (your user id from `SELECT id, email FROM users`; see
+      `CLOUDFLARE_SETUP.md`)
+- [ ] Share links: set `ANDROID_CERT_SHA256`, replace the manifest host
+      placeholder with your Worker domain, rebuild (`flutter pub get`
+      first — `app_links` was added)
 
 ## Backend cutover (only when migrating providers)
 

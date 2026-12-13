@@ -19,7 +19,7 @@ import '../../theme/app_colors.dart';
 import '../editor/editor_screen.dart';
 import '../../services/cloudflare_service.dart';
 import '../../models/published_entry.dart';
-import '../community/community_entry_viewer.dart';
+import '../../widgets/share/share_sheet.dart';
 import '../community/public_profile_modal.dart';
 import '../../widgets/user_avatar.dart';
 import '../../models/community_comment.dart';

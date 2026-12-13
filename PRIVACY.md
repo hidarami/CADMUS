@@ -57,6 +57,12 @@ When you sign in, the following is sent to and stored by that Worker:
 - Turning the Read tab off in Settings hides your published pieces and
   replies (`is_hidden`) without deleting them; deleting a published
   piece removes it from the service.
+- **Moderation:** reports you file (target, reason, optional details,
+  tied to your account id — one per target) and people you block (your
+  account id + theirs) are stored by the Worker. A piece reported by
+  three distinct people is hidden from the feed; blocked authors never
+  appear in your feed, featured hero, comments or replies. Reports are
+  not shown to the reported person.
 
 Cloudflare is the infrastructure processor for the Worker deployment.
 Google is involved only if you use Google sign-in.

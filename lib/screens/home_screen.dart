@@ -15,7 +15,7 @@ import 'library/library_panel.dart';
 import 'search/search_screen.dart';
 import '../theme/motion.dart';
 import 'home/write_panel.dart';
-import 'community/community_panel.dart';
+import 'community/read_panel.dart';
 import 'menu/menu_panel.dart';
 import 'home_persistent_ui.dart';
 import 'lock_screen.dart';
@@ -39,6 +39,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Timer? _lockTimer;
   int _tabIndex = 0;
+  bool _readInverted = false;
 
   @override
   void initState() {
@@ -295,7 +296,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final panels = <Widget>[
       const WritePanel(),
       const LibraryPanel(),
-      if (sanctuaryOn) const CommunityPanel(),
+      if (sanctuaryOn)
+        ReadPanel(
+          onInvertedChanged: (v) {
+            if (v != _readInverted && mounted) {
+              setState(() => _readInverted = v);
+            }
+          },
+        ),
       const ProfileScreen(),
     ];
 
@@ -304,7 +312,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: Stack(
         children: [
           IndexedStack(index: safeIndex, children: panels),
-          HomePersistentUI(onMenuTap: _openMenu, onSearchTap: _openSearch),
+          HomePersistentUI(
+            onMenuTap: _openMenu,
+            onSearchTap: _openSearch,
+            // The Read panel's ink hero sits under the top bar until it
+            // scrolls away; the glyph flips to paper while it does.
+            inverted: sanctuaryOn && safeIndex == 2 && _readInverted,
+          ),
           Positioned(
             left: 0,
             right: 0,

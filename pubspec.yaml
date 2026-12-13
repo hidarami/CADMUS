@@ -1,7 +1,7 @@
 name: cadmus
 description: Cadmus — a digital sanctuary for writers.
 publish_to: 'none'
-version: 1.1.0+3
+version: 2.0.0+4
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -32,6 +32,7 @@ dependencies:
   flutter_local_notifications: ^17.2.1
   crypto: ^3.0.5
   flutter_dotenv: ^5.1.0
+  app_links: ^6.4.1
 
 dev_dependencies:
   flutter_test:

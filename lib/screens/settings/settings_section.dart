@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../providers/palette_state.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
 // SETTINGS SECTION — groups tiles under a label header
@@ -51,9 +52,9 @@ class SettingsSection extends StatelessWidget {
 
           // Grouped card
           Container(
-            decoration: BoxDecoration(
+            decoration: ShapeDecoration(
               color: cardBg,
-              borderRadius: BorderRadius.circular(16),
+              shape: Squircle.border(16),
             ),
             child: Column(
               children: children.asMap().entries.map((entry) {
@@ -207,7 +208,7 @@ class SettingsNavTile extends StatelessWidget {
     final iconColor =
         isDestructive ? AppColors.ink.withValues(alpha: 0.7) : mutedColor;
 
-    return GestureDetector(
+    return Pressable(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),

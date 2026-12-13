@@ -7,6 +7,7 @@ import '../../models/editor_block.dart';
 import '../../models/entry.dart';
 import '../../providers/app_state.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
 
 class EntryCard extends StatelessWidget {
   final Entry entry;
@@ -25,7 +26,9 @@ class EntryCard extends StatelessWidget {
     if (entry.blocksJson != null && entry.blocksJson!.isNotEmpty) {
       try {
         text = plainTextFromBlocks(deserializeBlocks(entry.blocksJson!));
-      } catch (e) { debugPrint('[entry_card] $e'); }
+      } catch (e) {
+        debugPrint('[entry_card] $e');
+      }
     }
     final words = text
         .trim()
@@ -48,86 +51,64 @@ class EntryCard extends StatelessWidget {
     final dark = context.watch<AppState>().isDarkMode;
     final textColor = dark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
-    final divColor =
-        dark ? AppColors.dividerDark : AppColors.dividerLight;
     final readTime = _readTime();
 
-    return GestureDetector(
-      onTap: onTap,
-      onLongPress: () => _showContextMenu(context),
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      child: Surface(
+        radius: 16,
+        padding: const EdgeInsets.all(14),
+        onTap: onTap,
+        onLongPress: () => _showContextMenu(context),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              entry.displayTitle,
+              style: GoogleFonts.crimsonPro(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: textColor,
+                height: 1.2,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (entry.displayPreview().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                entry.displayPreview(90),
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  color: mutedColor,
+                  height: 1.45,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+            const SizedBox(height: 7),
+            Row(
               children: [
-                // ── Content ───────────────────────────────────────────
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        entry.displayTitle,
-                        style: GoogleFonts.crimsonPro(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: textColor,
-                          height: 1.2,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-
-                      if (entry.displayPreview().isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          entry.displayPreview(90),
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            color: mutedColor,
-                            height: 1.45,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-
-                      const SizedBox(height: 7),
-                      Row(
-                        children: [
-                          Text(
-                            _entryDate(),
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: mutedColor.withValues(alpha: 0.7),
-                            ),
-                          ),
-                          if (readTime.isNotEmpty)
-                            Text(
-                              '  ·  $readTime',
-                              style: GoogleFonts.inter(
-                                fontSize: 11,
-                                color: mutedColor.withValues(alpha: 0.7),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
+                Text(
+                  _entryDate(),
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    color: mutedColor.withValues(alpha: 0.7),
                   ),
                 ),
+                if (readTime.isNotEmpty)
+                  Text(
+                    '  ·  $readTime',
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      color: mutedColor.withValues(alpha: 0.7),
+                    ),
+                  ),
               ],
             ),
-          ),
-          Divider(
-            color: divColor,
-            thickness: 0.5,
-            height: 0,
-            indent: 20,
-            endIndent: 20,
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -136,6 +117,8 @@ class EntryCard extends StatelessWidget {
     final appState = context.read<AppState>();
     showModalBottomSheet<void>(
       context: context,
+      shape: const RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

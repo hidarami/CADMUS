@@ -9,6 +9,7 @@ import '../../providers/app_state.dart';
 import '../../services/image_service.dart';
 import '../../services/permission_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
 import '../../widgets/staggered_entry.dart';
 import '../editor/editor_screen.dart';
 import '../entry_read/entry_read_screen.dart';
@@ -51,8 +52,9 @@ class CollectionScreen extends StatelessWidget {
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _writeHere(context, story),
           backgroundColor: accent,
-          foregroundColor: Colors.white,
+          foregroundColor: AppColors.paper,
           elevation: 0,
+          shape: Squircle.border(28),
           icon: const Icon(Icons.add_rounded),
           label: Text('Write here',
               style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
@@ -192,7 +194,7 @@ class CollectionScreen extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: bg,
-      shape: const RoundedRectangleBorder(
+      shape: const RoundedSuperellipseBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
         child: Column(

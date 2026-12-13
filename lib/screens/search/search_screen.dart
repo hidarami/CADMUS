@@ -8,6 +8,7 @@ import '../../models/entry.dart';
 import '../../providers/app_state.dart';
 import '../../providers/palette_state.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
 import '../entry_read/entry_read_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -97,18 +98,22 @@ class _SearchScreenState extends State<SearchScreen> {
                   children: [
                     GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
-                      child: Icon(Icons.chevron_left_rounded,
-                          size: 28, color: mutedColor),
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Icon(Icons.chevron_left_rounded,
+                            size: 28, color: mutedColor),
+                      ),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Container(
                         height: 44,
-                        decoration: BoxDecoration(
+                        decoration: ShapeDecoration(
                           color: dark
                               ? Colors.white.withValues(alpha: 0.07)
                               : Colors.black.withValues(alpha: 0.05),
-                          borderRadius: BorderRadius.circular(12),
+                          shape: Squircle.border(14),
                         ),
                         child: TextField(
                           controller: _controller,
@@ -214,17 +219,15 @@ class _ResultTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Surface(
+        radius: 16,
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.05)
+            : Colors.black.withValues(alpha: 0.03),
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.04)
-              : Colors.black.withValues(alpha: 0.03),
-          borderRadius: BorderRadius.circular(14),
-        ),
+        onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

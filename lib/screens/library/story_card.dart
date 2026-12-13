@@ -8,10 +8,10 @@ import '../../config/labels.dart';
 import '../../data/entry_dao.dart';
 import '../../models/story.dart';
 import '../../providers/app_state.dart';
-import '../../providers/palette_state.dart';
 import '../../services/image_service.dart';
 import '../../services/permission_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
 import '../story_cover.dart';
 import 'collection_screen.dart';
 
@@ -40,29 +40,20 @@ class StoryCard extends StatelessWidget {
     final textColor = dark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
     final cardBg = dark ? AppColors.black : AppColors.white;
-    final accent = context.watch<PaletteState>().accentColor;
 
-    return GestureDetector(
-      onTap: () async {
-        final appState = context.read<AppState>();
-        final navigator = Navigator.of(context);
-        await appState.selectStory(story);
-        navigator.push(
-          MaterialPageRoute(builder: (_) => const CollectionScreen()),
-        );
-      },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isActive
-                ? accent.withValues(alpha: 0.4)
-                : (dark ? Colors.white : Colors.black).withValues(alpha: 0.08),
-            width: isActive ? 1.5 : 1,
-          ),
-        ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Surface(
+        radius: 18,
+        color: cardBg,
+        onTap: () async {
+          final appState = context.read<AppState>();
+          final navigator = Navigator.of(context);
+          await appState.selectStory(story);
+          navigator.push(
+            MaterialPageRoute(builder: (_) => const CollectionScreen()),
+          );
+        },
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -104,10 +95,18 @@ class StoryCard extends StatelessWidget {
                         ),
                         GestureDetector(
                           onTap: () => _showOptions(context),
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 4, top: 2),
-                            child: Icon(Icons.more_horiz,
-                                size: 18, color: mutedColor.withValues(alpha: 0.5)),
+                          child: SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Align(
+                              alignment: Alignment.topRight,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 2, right: 2),
+                                child: Icon(Icons.more_horiz,
+                                    size: 18,
+                                    color: mutedColor.withValues(alpha: 0.5)),
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -162,7 +161,7 @@ class StoryCard extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: bg,
-      shape: const RoundedRectangleBorder(
+      shape: const RoundedSuperellipseBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
         child: Column(

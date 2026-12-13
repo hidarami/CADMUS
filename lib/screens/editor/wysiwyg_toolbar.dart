@@ -583,13 +583,14 @@ class _HighlightButton extends StatelessWidget {
     required this.onClear,
   });
 
+  // Bicolor highlight steps: light to dark neutral washes.
   static const _colors = [
-    Color(0xFFFFFF00), // Yellow
-    Color(0xFFFF9800), // Orange
-    Color(0xFF4CAF50), // Green
-    Color(0xFF2196F3), // Blue
-    Color(0xFFE91E63), // Pink
-    Color(0xFF9C27B0), // Purple
+    Color(0xFFECECEC),
+    Color(0xFFD9D9D9),
+    Color(0xFFBFBFBF),
+    Color(0xFF8C8C8C),
+    Color(0xFF595959),
+    Color(0xFF262626),
   ];
 
   @override

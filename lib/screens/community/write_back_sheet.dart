@@ -322,7 +322,7 @@ class _SmallOriginCard extends StatelessWidget {
                 : Container(
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
-                          colors: [Color(0xFF0D1A28), Color(0xFF1A3045)]),
+                          colors: [Color(0xFF000000), Color(0xFF2B2B2B)]),
                     ),
                     child: const Icon(Icons.auto_stories_outlined,
                         color: Colors.white30, size: 20),

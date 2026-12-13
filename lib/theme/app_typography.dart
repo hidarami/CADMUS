@@ -287,6 +287,18 @@ class AppTypography {
     }
   }
 
+  /// The shortlist offered in pickers (Settings → Fonts and the reader's
+  /// Aa sheet). Older font keys still resolve in [bodyTextFor] for pieces
+  /// and preferences saved before the limit — they are simply no longer
+  /// offered as choices.
+  static const List<String> curatedReadingFonts = [
+    'crimsonPro',
+    'ebGaramond',
+    'lora',
+    'spectral',
+    'dmSans',
+  ];
+
   static const Map<String, String> fontDisplayNames = {
     'crimsonPro': 'Crimson Pro',
     'ebGaramond': 'EB Garamond',

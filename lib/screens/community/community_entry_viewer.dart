@@ -30,7 +30,9 @@ import '../../theme/app_typography.dart';
 import '../editor/editor_canvas.dart';
 import '../entry_read/entry_header_image.dart' show headerHeightForRatio;
 import '../../widgets/shared_widgets.dart';
+import '../../widgets/share/share_sheet.dart';
 import '../../widgets/action_pill.dart';
+import '../../widgets/report_dialog.dart';
 import 'public_profile_modal.dart';
 import 'write_back_sheet.dart';
 import 'reflection_viewer.dart' show ReflectionViewer;
@@ -63,6 +65,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
   double _readProgress = 0;
   bool _hasClapped = false;
   String? _viewerFontName;
+  double _viewerFontScale = 1.0;
   final double _imageBrightness = 1.0;
   bool _isBookmarked = false;
   List<Map<String, dynamic>> _reflections = [];
@@ -123,6 +126,10 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
               .clamp(0.0, 1.0);
       if ((progress - _readProgress).abs() > 0.01) {
         setState(() => _readProgress = progress);
+        // Remember where the reader stopped, for Continue reading.
+        context
+            .read<CommunityState>()
+            .recordProgress(_entry.id, progress, entry: _entry);
       }
     }
     // Show pill on scroll
@@ -142,11 +149,13 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
   Future<void> _loadComments() async {
     if (_commentsLoading) return;
     setState(() => _commentsLoading = true);
-    final comments =
-        await context.read<CommunityState>().getComments(_entry.id);
+    final state = context.read<CommunityState>();
+    final comments = await state.getComments(_entry.id);
     if (mounted) {
       setState(() {
-        _comments = comments;
+        // Blocked authors' comments and replies never appear.
+        _comments =
+            comments.where((c) => !state.isBlocked(c.userId)).toList();
         _commentsLoading = false;
       });
     }
@@ -233,8 +242,9 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
   Future<void> _handleBookmark() async {
     final newVal = !_isBookmarked;
     setState(() => _isBookmarked = newVal);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('bookmark_${_entry.id}', newVal);
+    await context
+        .read<CommunityState>()
+        .setBookmark(_entry.id, newVal, entry: _entry);
   }
 
   void _handleShare() {
@@ -254,68 +264,151 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     );
   }
 
+  /// The Aa sheet: live preview of this piece in the candidate font and
+  /// size. Changes apply to the reader behind the sheet as you choose.
   void _showFontPicker(BuildContext ctx) {
     final dark = ctx.read<AppState>().isDarkMode;
     final bg = dark ? AppColors.black : AppColors.white;
     final textColor = dark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
+    final preview = _entry.preview(240);
     showModalBottomSheet<void>(
       context: ctx,
       backgroundColor: bg,
-      shape: const RoundedRectangleBorder(
+      shape: const RoundedSuperellipseBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) {
-        final fonts = AppTypography.fontDisplayNames.entries.toList();
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 12),
-              Center(
-                  child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                          color: mutedColor.withValues(alpha: 0.3),
-                          borderRadius: BorderRadius.circular(2)))),
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text('Reading Font',
-                    style: GoogleFonts.crimsonPro(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: textColor)),
-              ),
-              const SizedBox(height: 8),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: fonts.length,
-                  itemBuilder: (itemCtx, i) {
-                    final key = fonts[i].key;
-                    final name = fonts[i].value;
-                    final current =
-                        _viewerFontName ?? ctx.read<AppState>().preferredFont;
-                    return ListTile(
-                      title: Text(name,
-                          style: AppTypography.bodyTextFor(key, textColor,
-                              size: 16, height: 1.5)),
-                      trailing: current == key
-                          ? Icon(Icons.check_rounded,
-                              color: AppColors.accent)
-                          : null,
-                      onTap: () {
-                        setState(() => _viewerFontName = key);
-                        Navigator.pop(itemCtx);
-                      },
-                    );
-                  },
+      builder: (sheetCtx) {
+        var font = _viewerFontName ?? ctx.read<AppState>().preferredFont;
+        var scale = _viewerFontScale;
+        return StatefulBuilder(
+          builder: (context, setSheetState) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 12),
+                Center(
+                    child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                            color: mutedColor.withValues(alpha: 0.3),
+                            borderRadius: BorderRadius.circular(2)))),
+                const SizedBox(height: 14),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Row(
+                    children: [
+                      Text('Aa',
+                          style: GoogleFonts.crimsonPro(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: textColor)),
+                      const SizedBox(width: 10),
+                      Text('Reading',
+                          style: GoogleFonts.inter(
+                              fontSize: 13, color: mutedColor)),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-            ],
+                const SizedBox(height: 12),
+                // Live preview of this piece.
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: dark
+                        ? Colors.white.withValues(alpha: 0.05)
+                        : Colors.black.withValues(alpha: 0.03),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    preview.isEmpty ? 'Start writing…' : preview,
+                    style: AppTypography.bodyTextFor(font, textColor,
+                        size: 17 * scale, height: 1.65),
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                // Font choices (curated shortlist).
+                SizedBox(
+                  height: 38,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    itemCount: AppTypography.curatedReadingFonts.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) {
+                      final key = AppTypography.curatedReadingFonts[i];
+                      final selected = key == font;
+                      final name =
+                          AppTypography.fontDisplayNames[key] ?? key;
+                      return GestureDetector(
+                        onTap: () {
+                          setSheetState(() => font = key);
+                          setState(() => _viewerFontName = key);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? AppColors.ink
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(
+                              color: selected
+                                  ? AppColors.ink
+                                  : AppColors.ink.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Text(
+                            name,
+                            style: AppTypography.bodyTextFor(
+                              key,
+                              selected ? AppColors.paper : textColor,
+                              size: 13,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+                // Size.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
+                  child: Row(
+                    children: [
+                      Text('A',
+                          style: GoogleFonts.inter(
+                              fontSize: 12, color: mutedColor)),
+                      Expanded(
+                        child: Slider(
+                          value: scale,
+                          min: 0.9,
+                          max: 1.35,
+                          divisions: 9,
+                          activeColor: AppColors.accent,
+                          onChanged: (v) {
+                            setSheetState(() => scale = v);
+                            setState(() => _viewerFontScale = v);
+                          },
+                        ),
+                      ),
+                      Text('A',
+                          style: GoogleFonts.inter(
+                              fontSize: 18, color: mutedColor)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
         );
       },
@@ -452,6 +545,40 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                 _handleShare();
               },
             ),
+            if (!_entry.isOwner) ...[
+              ListTile(
+                leading: Icon(Icons.flag_outlined, color: mutedColor),
+                title: Text('Report this piece',
+                    style: TextStyle(color: textColor)),
+                onTap: () async {
+                  Navigator.pop(sheetCtx);
+                  await showReportDialog(
+                    ctx,
+                    targetType: 'entry',
+                    targetId: _entry.id,
+                  );
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.block_rounded, color: mutedColor),
+                title: Text('Block ${ _entry.authorLabel}',
+                    style: TextStyle(color: textColor)),
+                onTap: () async {
+                  Navigator.pop(sheetCtx);
+                  await ctx
+                      .read<CommunityState>()
+                      .blockUser(_entry.userId);
+                  if (ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      SnackBar(
+                          content: Text(
+                              'Blocked ${_entry.authorLabel}. Their pieces will no longer appear.')),
+                    );
+                    Navigator.of(ctx).pop();
+                  }
+                },
+              ),
+            ],
             const SizedBox(height: 8),
           ],
         ),
@@ -863,6 +990,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
         isDark: dark,
         textAlignment: 'left',
         fontName: fontName,
+        fontScale: _viewerFontScale,
         onTapInspirationReflection: (id) =>
             ReflectionViewer.openById(context, id),
       );
@@ -928,15 +1056,16 @@ class _AvatarCircle extends StatelessWidget {
       {required this.name, required this.size, this.imagePath, this.imageUrl});
 
   Color _color(String n) {
+    // Bicolor: neutral dark steps (white initial stays readable on all).
     const colors = [
-      Color(0xFF7BA591),
-      Color(0xFF5B8DB8),
-      Color(0xFFD4820A),
-      Color(0xFF9472D4),
-      Color(0xFFE87FA0),
-      Color(0xFFD44A28),
-      Color(0xFF5A8A5C),
-      Color(0xFF1B9B8D),
+      Color(0xFF000000),
+      Color(0xFF1F1F1F),
+      Color(0xFF333333),
+      Color(0xFF404040),
+      Color(0xFF262626),
+      Color(0xFF4D4D4D),
+      Color(0xFF595959),
+      Color(0xFF171717),
     ];
     final hash = n.codeUnits.fold(0, (a, b) => a + b);
     return colors[hash % colors.length];
@@ -1332,694 +1461,6 @@ class _CommentCard extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// SANCTUARY SHARE SHEET — generates editorial card formats for social sharing
-// Matches the design board: Editorial, Magazine, Quote Story, Paper
-// ─────────────────────────────────────────────────────────────────────────────
-
-class SanctuaryShareSheet extends StatefulWidget {
-  final PublishedEntry entry;
-  final bool isDark;
-  final String? profileImagePath;
-  const SanctuaryShareSheet(
-      {super.key,
-      required this.entry,
-      required this.isDark,
-      this.profileImagePath});
-
-  @override
-  State<SanctuaryShareSheet> createState() => _SanctuaryShareSheetState();
-}
-
-class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
-  int _selected = 0; // 0=Editorial, 1=Magazine, 2=Quote, 3=Paper
-  bool _sharing = false;
-  final _previewKey = GlobalKey();
-  late TextEditingController _quoteTextCtrl;
-  int _quoteAspect = 0; // 0 = 1:1 square, 1 = 3:4 portrait
-
-  @override
-  void initState() {
-    super.initState();
-    _quoteTextCtrl = TextEditingController(text: widget.entry.preview(300));
-  }
-
-  @override
-  void dispose() {
-    _quoteTextCtrl.dispose();
-    super.dispose();
-  }
-
-  Widget _buildCard() {
-    switch (_selected) {
-      case 0:
-        return _EditorialShareCard(
-            entry: widget.entry, profileImagePath: widget.profileImagePath);
-      case 1:
-        return _MagazineShareCard(
-            entry: widget.entry, profileImagePath: widget.profileImagePath);
-      case 2:
-        return _QuoteShareCard(
-            entry: widget.entry,
-            profileImagePath: widget.profileImagePath,
-            customText: _quoteTextCtrl.text,
-            isSquare: _quoteAspect == 0);
-      default:
-        return _PaperShareCard(
-            entry: widget.entry,
-            profileImagePath: widget.profileImagePath,
-            customText: _quoteTextCtrl.text);
-    }
-  }
-
-  Future<void> _shareCard() async {
-    setState(() => _sharing = true);
-    try {
-      await Future.delayed(const Duration(milliseconds: 150));
-      if (!mounted) return;
-      final boundary = _previewKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
-      if (boundary == null) {
-        setState(() => _sharing = false);
-        return;
-      }
-
-      final image = await boundary.toImage(pixelRatio: 3.0);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        setState(() => _sharing = false);
-        return;
-      }
-
-      final bytes = byteData.buffer.asUint8List();
-      final dir = await getTemporaryDirectory();
-      final file = File(
-          '${dir.path}/sanctuary_${DateTime.now().millisecondsSinceEpoch}.png');
-      await file.writeAsBytes(bytes);
-
-      if (!mounted) return;
-      // Anchor point for the share sheet (required on iPad, and generally
-      // safer than invoking share after this widget has been popped).
-      Rect? sharePositionOrigin;
-      final box = context.findRenderObject() as RenderBox?;
-      if (box != null) {
-        sharePositionOrigin = box.localToGlobal(Offset.zero) & box.size;
-      }
-
-      // Upload the rendered card to R2 (via the Worker) so the shared text
-      // carries a hosted image link; on failure we still share the local file.
-      String? shareUrl;
-      try {
-        shareUrl = await CloudflareService.instance
-            .uploadShareCard(file.path, widget.entry.id);
-      } catch (_) {
-        // Upload failed — we still have the local image file to share.
-      }
-
-      if (!mounted) return;
-
-      // IMPORTANT: invoke the OS share sheet BEFORE popping this bottom
-      // sheet. Popping first was tearing down the widget right as the
-      // share sheet tried to appear, so it silently never showed up.
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'image/png')],
-        text: shareUrl,
-        subject: widget.entry.title.isEmpty ? 'Cadmus' : widget.entry.title,
-        sharePositionOrigin: sharePositionOrigin,
-      );
-
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
-      debugPrint('[SanctuaryShare] $e');
-    }
-    if (mounted) setState(() => _sharing = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = widget.isDark ? AppColors.black : AppColors.white;
-    final textColor = widget.isDark ? AppColors.textDark : AppColors.textLight;
-    final mutedColor =
-        widget.isDark ? AppColors.mutedDark : AppColors.mutedLight;
-    final bottomPad = MediaQuery.of(context).padding.bottom;
-    final cardW = MediaQuery.of(context).size.width - 40;
-    // Dynamic card height per format and sub-option
-    final double cardH;
-    if (_selected == 2) {
-      // Quote Story: 1:1 or 3:4
-      cardH = _quoteAspect == 0 ? cardW : cardW * 4.0 / 3.0;
-    } else if (_selected == 3) {
-      // Paper: 2:3 portrait
-      cardH = cardW * 3.0 / 2.0;
-    } else {
-      cardH = 200.0;
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // ── Drag handle ──────────────────────────────────────
-              const SizedBox(height: 12),
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: mutedColor.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ── Header ───────────────────────────────────────────
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text('Share beautifully',
-                    style: GoogleFonts.crimsonPro(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: textColor)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 2, 24, 12),
-                child: Text('Choose a card format.',
-                    style: GoogleFonts.inter(fontSize: 12, color: mutedColor)),
-              ),
-
-              // ── Format tabs ──────────────────────────────────────
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(children: [
-                  _ShareTab(
-                    label: 'Editorial',
-                    icon: Icons.auto_stories_outlined,
-                    selected: _selected == 0,
-                    onTap: () => setState(() => _selected = 0),
-                  ),
-                  _ShareTab(
-                    label: 'Magazine',
-                    icon: Icons.photo_library_outlined,
-                    selected: _selected == 1,
-                    onTap: () => setState(() => _selected = 1),
-                  ),
-                  _ShareTab(
-                    label: 'Quote Story',
-                    icon: Icons.format_quote_rounded,
-                    selected: _selected == 2,
-                    onTap: () => setState(() => _selected = 2),
-                  ),
-                  _ShareTab(
-                    label: 'Paper',
-                    icon: Icons.article_outlined,
-                    selected: _selected == 3,
-                    onTap: () => setState(() => _selected = 3),
-                  ),
-                ]),
-              ),
-              const SizedBox(height: 14),
-
-              // ── Aspect ratio picker for Quote Story ──────────────
-              if (_selected == 2) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('ASPECT RATIO',
-                          style: GoogleFonts.inter(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: mutedColor,
-                              letterSpacing: 1.5)),
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        _SizeChip(
-                          label: '1 : 1  Square',
-                          selected: _quoteAspect == 0,
-                          onTap: () => setState(() => _quoteAspect = 0),
-                          mutedColor: mutedColor,
-                        ),
-                        const SizedBox(width: 10),
-                        _SizeChip(
-                          label: '3 : 4  Portrait',
-                          selected: _quoteAspect == 1,
-                          onTap: () => setState(() => _quoteAspect = 1),
-                          mutedColor: mutedColor,
-                        ),
-                      ]),
-                    ],
-                  ),
-                ),
-              ],
-
-              // ── Custom text editor for Quote / Paper formats ──────
-              if (_selected == 2 || _selected == 3)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'EDIT QUOTE TEXT',
-                        style: GoogleFonts.inter(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: mutedColor,
-                            letterSpacing: 1.5),
-                      ),
-                      const SizedBox(height: 6),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: widget.isDark
-                              ? Colors.white.withValues(alpha: 0.06)
-                              : Colors.black.withValues(alpha: 0.04),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                              color: widget.isDark
-                                  ? Colors.white.withValues(alpha: 0.1)
-                                  : Colors.black.withValues(alpha: 0.08)),
-                        ),
-                        child: TextField(
-                          controller: _quoteTextCtrl,
-                          maxLines: 4,
-                          minLines: 2,
-                          onChanged: (_) => setState(() {}),
-                          style: GoogleFonts.crimsonPro(
-                              fontSize: 14, color: textColor, height: 1.6),
-                          decoration: InputDecoration(
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.all(12),
-                            hintText: 'Enter quote text for the card...',
-                            hintStyle: GoogleFonts.inter(
-                                fontSize: 13,
-                                color: mutedColor,
-                                fontStyle: FontStyle.italic),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              // ── Card preview (also the capture target) ───────────
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: RepaintBoundary(
-                    key: _previewKey,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 280),
-                      curve: Curves.easeInOut,
-                      height: cardH,
-                      child: _buildCard(),
-                    ),
-                  ),
-                ),
-              ),
-
-              // ── Format hint ──────────────────────────────────────
-              if (_selected == 2 || _selected == 3)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-                  child: Text(
-                      _selected == 2
-                          ? 'Great for Instagram & TikTok Stories'
-                          : 'Great for portrait sharing · 2:3 ratio',
-                      style: GoogleFonts.inter(
-                          fontSize: 10,
-                          color: mutedColor,
-                          fontStyle: FontStyle.italic)),
-                ),
-              const SizedBox(height: 16),
-
-              // ── Share button ─────────────────────────────────────
-              Padding(
-                padding: EdgeInsets.fromLTRB(24, 0, 24, bottomPad + 12),
-                child: GestureDetector(
-                  onTap: _sharing ? null : _shareCard,
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
-                      border:
-                          Border.all(color: AppColors.accent.withValues(alpha: 0.5)),
-                    ),
-                    child: Center(
-                      child: _sharing
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 1.5, color: AppColors.accent))
-                          : Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(Icons.ios_share_outlined,
-                                  size: 16, color: AppColors.accent),
-                              const SizedBox(width: 8),
-                              Text('Share this card',
-                                  style: GoogleFonts.inter(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.accent)),
-                            ]),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Format tab pill ───────────────────────────────────────────────────────────
-
-class _ShareTab extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-  const _ShareTab(
-      {required this.label,
-      required this.icon,
-      required this.selected,
-      required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color:
-              selected ? AppColors.accent.withValues(alpha: 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-              color: selected
-                  ? AppColors.accent.withValues(alpha: 0.5)
-                  : Colors.grey.withValues(alpha: 0.3)),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 13, color: selected ? AppColors.accent : Colors.grey),
-          const SizedBox(width: 5),
-          Text(label,
-              style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected ? AppColors.accent : Colors.grey)),
-        ]),
-      ),
-    );
-  }
-}
-
-// ── Sanctuary watermark ───────────────────────────────────────────────────────
-
-class _SanctuaryMark extends StatelessWidget {
-  final bool light;
-  const _SanctuaryMark({this.light = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final color =
-        light ? Colors.white.withValues(alpha: 0.55) : const Color(0xFF8A8178);
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(Icons.edit_note_rounded, size: 10, color: color),
-      const SizedBox(width: 4),
-      Text('Cadmus',
-          style: GoogleFonts.inter(
-              fontSize: 8,
-              fontWeight: FontWeight.w600,
-              color: color,
-              letterSpacing: 1.4)),
-    ]);
-  }
-}
-
-// ── Card 1: Editorial — text left, image right ────────────────────────────────
-
-class _EditorialShareCard extends StatelessWidget {
-  final PublishedEntry entry;
-  final String? profileImagePath;
-  const _EditorialShareCard({required this.entry, this.profileImagePath});
-
-  @override
-  Widget build(BuildContext context) {
-    final hasImage = entry.headerImage != null &&
-        entry.headerImage!.isNotEmpty &&
-        File(entry.headerImage!).existsSync();
-    const catColor = Color(0xFF4A7A6A);
-    final authorInitial =
-        entry.authorLabel.isNotEmpty ? entry.authorLabel[0].toUpperCase() : 'A';
-    final hasProfileImage = profileImagePath != null &&
-        profileImagePath!.isNotEmpty &&
-        File(profileImagePath!).existsSync();
-
-    return Container(
-      color: const Color(0xFFF7F3EE), // warm cream
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Left: all text content
-          Expanded(
-            flex: 55,
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (entry.category != null && entry.category!.isNotEmpty) ...[
-                    Text(
-                      entry.category!.toUpperCase(),
-                      style: GoogleFonts.inter(
-                          fontSize: 7,
-                          fontWeight: FontWeight.w700,
-                          color: catColor,
-                          letterSpacing: 1.5),
-                    ),
-                    const SizedBox(height: 6),
-                  ],
-                  Text(
-                    entry.title.isEmpty ? 'Untitled' : entry.title,
-                    style: GoogleFonts.crimsonPro(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF1A1410),
-                        height: 1.2),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: Text(
-                      entry.preview(100),
-                      style: GoogleFonts.inter(
-                          fontSize: 9,
-                          color: const Color(0xFF8A8178),
-                          height: 1.55),
-                      overflow: TextOverflow.fade,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  // Author row
-                  Row(children: [
-                    ClipOval(
-                      child: hasProfileImage
-                          ? Image.file(File(profileImagePath!),
-                              width: 16, height: 16, fit: BoxFit.cover)
-                          : Container(
-                              width: 16,
-                              height: 16,
-                              color: const Color(0xFF7BA591),
-                              child: Center(
-                                  child: Text(authorInitial,
-                                      style: const TextStyle(
-                                          fontSize: 8,
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w700)))),
-                    ),
-                    const SizedBox(width: 5),
-                    Expanded(
-                        child: Text(entry.authorLabel,
-                            style: GoogleFonts.inter(
-                                fontSize: 8,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF1A1410)),
-                            overflow: TextOverflow.ellipsis)),
-                  ]),
-                  const SizedBox(height: 6),
-                  const _SanctuaryMark(),
-                ],
-              ),
-            ),
-          ),
-          // Right: header image or gradient
-          Expanded(
-            flex: 45,
-            child: hasImage
-                ? Image.file(File(entry.headerImage!), fit: BoxFit.cover)
-                : Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF0D2415), Color(0xFF1A4028)],
-                      ),
-                    ),
-                    child: Center(
-                        child: Icon(Icons.nightlight_rounded,
-                            size: 32, color: Colors.white.withValues(alpha: 0.15))),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Card 2: Magazine — full-bleed image with gradient overlay ─────────────────
-
-class _MagazineShareCard extends StatelessWidget {
-  final PublishedEntry entry;
-  final String? profileImagePath;
-  const _MagazineShareCard({required this.entry, this.profileImagePath});
-
-  @override
-  Widget build(BuildContext context) {
-    final hasImage = entry.headerImage != null &&
-        entry.headerImage!.isNotEmpty &&
-        File(entry.headerImage!).existsSync();
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // Background
-        hasImage
-            ? Image.file(File(entry.headerImage!), fit: BoxFit.cover)
-            : Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF050A14), Color(0xFF0D1A2E)],
-                  ),
-                ),
-              ),
-        // Scrim
-        Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Colors.black.withValues(alpha: 0.90)],
-              stops: const [0.25, 1.0],
-            ),
-          ),
-        ),
-        // Text content anchored at bottom
-        Positioned(
-          left: 16,
-          right: 16,
-          bottom: 16,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (entry.category != null && entry.category!.isNotEmpty)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                      color: const Color(0xFF7BA591),
-                      borderRadius: BorderRadius.circular(3)),
-                  child: Text(
-                    entry.category!.toUpperCase(),
-                    style: GoogleFonts.inter(
-                        fontSize: 7,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        letterSpacing: 1.0),
-                  ),
-                ),
-              Text(
-                entry.title.isEmpty ? 'Untitled' : entry.title,
-                style: GoogleFonts.crimsonPro(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    height: 1.2),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 10),
-              Row(children: [
-                Text(entry.authorLabel,
-                    style: GoogleFonts.inter(
-                        fontSize: 8,
-                        color: Colors.white.withValues(alpha: 0.75),
-                        fontWeight: FontWeight.w500)),
-                const Spacer(),
-                const _SanctuaryMark(light: true),
-              ]),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ── Auto-fit text: reduces font size until text fits the given constraints ────
-
-class _AutoFitText extends StatelessWidget {
-  final String text;
-  final TextStyle baseStyle;
-  final BoxConstraints constraints;
-
-  const _AutoFitText({
-    required this.text,
-    required this.baseStyle,
-    required this.constraints,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (constraints.maxHeight.isInfinite || constraints.maxWidth.isInfinite) {
-      return Text(text, style: baseStyle);
-    }
-    double fontSize = baseStyle.fontSize ?? 14.0;
-    const double minFontSize = 7.0;
-    TextStyle style = baseStyle;
-    while (fontSize > minFontSize) {
-      final tp = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: ui.TextDirection.ltr,
-        maxLines: null,
-      )..layout(maxWidth: constraints.maxWidth);
-      if (tp.height <= constraints.maxHeight) break;
-      fontSize -= 0.5;
-      style = baseStyle.copyWith(fontSize: fontSize);
-    }
-    return Text(text, style: style);
-  }
-}
 
 // ── Reflections feed section (write backs on an entry) ───────────────────────
 
@@ -2140,8 +1581,8 @@ class _ReflectionsFeedSection extends StatelessWidget {
                                         begin: Alignment.topLeft,
                                         end: Alignment.bottomRight,
                                         colors: [
-                                          Color(0xFF180A28),
-                                          Color(0xFF301550)
+                                          Color(0xFF000000),
+                                          Color(0xFF2B2B2B)
                                         ],
                                       ),
                                     ),
@@ -2239,199 +1680,6 @@ class _ReflectionsFeedSection extends StatelessWidget {
   }
 }
 
-// ── Size chip for aspect ratio selector ───────────────────────────────────────
-
-class _SizeChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Color mutedColor;
-
-  const _SizeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    required this.mutedColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color:
-              selected ? AppColors.accent.withValues(alpha: 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected
-                ? AppColors.accent.withValues(alpha: 0.5)
-                : mutedColor.withValues(alpha: 0.3),
-            width: 1.5,
-          ),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 12,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? AppColors.accent : mutedColor,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Card 3: Quote Story — dark, 1:1 or 3:4, auto-sizing text ─────────────────
-
-class _QuoteShareCard extends StatelessWidget {
-  final PublishedEntry entry;
-  final String? profileImagePath;
-  final String? customText;
-  final bool isSquare; // true = 1:1, false = 3:4
-
-  const _QuoteShareCard({
-    required this.entry,
-    this.profileImagePath,
-    this.customText,
-    this.isSquare = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final quote = (customText?.trim().isNotEmpty == true)
-        ? customText!
-        : entry.preview(240);
-
-    return Container(
-      color: const Color(0xFF060C16),
-      padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Sanctuary branding
-          const _SanctuaryMark(light: true),
-          SizedBox(height: isSquare ? 14 : 22),
-          // Decorative quotation mark
-          Text('"',
-              style: GoogleFonts.crimsonPro(
-                  fontSize: isSquare ? 48 : 64,
-                  color: const Color(0xFF7BA591).withValues(alpha: 0.35),
-                  height: 0.8)),
-          const SizedBox(height: 6),
-          // Auto-sized quote text
-          Expanded(
-            child: LayoutBuilder(
-              builder: (ctx, constraints) => _AutoFitText(
-                text: quote,
-                baseStyle: GoogleFonts.crimsonPro(
-                    fontSize: isSquare ? 15 : 17,
-                    color: const Color(0xFFF0EBE3),
-                    height: 1.75),
-                constraints: constraints,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(height: 0.5, color: Colors.white.withValues(alpha: 0.12)),
-          const SizedBox(height: 10),
-          Text('— ${entry.authorLabel}',
-              style: GoogleFonts.inter(
-                  fontSize: 10,
-                  color: const Color(0xFF6B6058),
-                  letterSpacing: 0.3)),
-          if (entry.category != null && entry.category!.isNotEmpty) ...[
-            const SizedBox(height: 3),
-            Text(
-              entry.category!.toUpperCase(),
-              style: GoogleFonts.inter(
-                  fontSize: 8,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF7BA591),
-                  letterSpacing: 1.2),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// ── Card 4: Paper — warm cream, 2:3 portrait, auto-sizing body text ───────────
-
-class _PaperShareCard extends StatelessWidget {
-  final PublishedEntry entry;
-  final String? profileImagePath;
-  final String? customText;
-
-  const _PaperShareCard(
-      {required this.entry, this.profileImagePath, this.customText});
-
-  @override
-  Widget build(BuildContext context) {
-    final bodyText = (customText?.trim().isNotEmpty == true)
-        ? customText!
-        : entry.preview(200);
-
-    return Container(
-      color: const Color(0xFFFEF8EC),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (entry.category != null && entry.category!.isNotEmpty) ...[
-            Text(
-              entry.category!.toUpperCase(),
-              style: GoogleFonts.inter(
-                  fontSize: 7,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.8,
-                  color: const Color(0xFF7BA591)),
-            ),
-            const SizedBox(height: 8),
-          ],
-          Text(
-            entry.title.isEmpty ? 'Untitled' : entry.title,
-            style: GoogleFonts.crimsonPro(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF1A1410),
-                height: 1.2),
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 12),
-          Container(height: 0.5, color: const Color(0xFFDED9D2)),
-          const SizedBox(height: 12),
-          // Auto-sized body text to fill remaining card space
-          Expanded(
-            child: LayoutBuilder(
-              builder: (ctx, constraints) => _AutoFitText(
-                text: bodyText,
-                baseStyle: GoogleFonts.crimsonPro(
-                    fontSize: 13, color: const Color(0xFF8A8178), height: 1.65),
-                constraints: constraints,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(children: [
-            Text(entry.authorLabel,
-                style: GoogleFonts.inter(
-                    fontSize: 8,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF1A1410))),
-            const Spacer(),
-            const _SanctuaryMark(),
-          ]),
-        ],
-      ),
-    );
-  }
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // COMMUNITY RESPOND SECTION

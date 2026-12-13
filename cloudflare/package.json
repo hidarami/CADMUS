@@ -4,11 +4,13 @@
   "version": "1.0.0",
   "description": "Cadmus backend API — Cloudflare Worker + D1 + R2",
   "main": "src/index.js",
+  "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "db:create": "wrangler d1 create cadmus-db",
-    "db:migrate:remote": "wrangler d1 execute cadmus-db --remote --file=schema.sql"
+    "db:migrate:remote": "wrangler d1 execute cadmus-db --remote --file=schema.sql",
+    "test": "node --test test/featured.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

@@ -47,10 +47,16 @@ second, with nothing to decide first.
 
 ## 3. Current state of the repo
 
-- The working tree has **many uncommitted changes** on top of the owner's last
-  commit (about 170 files: 130 modified, 27 deleted, 16 new). Nothing was
-  committed because the sandbox had no git identity. The owner will commit.
-  Do not rewrite history.
+- The owner merged the redesign (`f0dcf90`), then released **2.0.0**
+  (2026-12-13) containing that redesign's completion: the dead-code cuts
+  (files the merge had resurrected: atmosphere, tasks, onboarding,
+  tutorial, neumorphic widgets, old story screens, themes), Items A–I
+  and most of J below, scheduled featured ranking, moderation, share
+  links, and Windows fixes to `tool/agent/` so the offline analyzer runs
+  on the owner's machine (Windows Dart SDK + file URIs). The Worker is
+  deployed at `cadmus-api.mikecairoo.workers.dev` with schema applied,
+  cron active, and `ADMIN_USER_IDS` set to the owner's account — see
+  `CLOUDFLARE_SETUP.md`. Do not rewrite history.
 - **Never compiled or run on a device.** What *was* verified:
   - The real Dart analyzer (offline stand-in, see section 4) reports **no real
     errors** in `lib/`. Only third-party packages that could not be fetched
@@ -184,16 +190,29 @@ Hygiene
   logic and labels (`test/models_test.dart`).
 
 ### Did the redesign brief get finished? (honest audit)
-No. Roughly: the structural and cutting work is done; the **community, share,
-profile and "adaptive form" work is not**. Done: one-second writing path,
-optional collections, first-line titles, every planned cut, labels, solid menu,
-splash, icon, landing page, docs, bicolor palette, motion toolkit, nav bar,
-liquid menu. **Not done:** moderation, featured rules, Saved/reading list, Read
-panel redesign, profile sheet and screen redesign, share-sheet redesign and
-links, "text decides the form" reader layouts, the Aa sheet, the font limit,
-scroll motion, auto-suggesting form/categories, replies-as-pieces, design
-tokens file, the polish list in J, server push, and everything in K (nothing has
-been seen on a device). The owner asked this question directly; keep this
+No. Roughly: the structural work is done and Items A–I plus most of J are
+now implemented. Done: one-second writing path, optional collections,
+first-line titles, every planned cut, labels, solid menu, splash, icon,
+landing page, docs, bicolor palette, motion toolkit, nav bar, liquid menu,
+**A** Read panel redesign, **B** featured ranking — now a **scheduled**
+system (cron every 6h stores the pick in `featured_current`/`featured_history`;
+admin pin via `ADMIN_USER_IDS` overrides; JS tests pass), **C** Saved
+snapshots + Continue reading, **D** guaranteed avatar→profile tap + bicolor
+profile sheet, **E** profile screen redesign (ink S-curve header, segmented
+Publications/Saved/Replies, one overflow for edits), **F** consolidated
+share sheet with richer Magazine card, piece links (`/p/<id>` landing page,
+App Links, `app_links` — needs `flutter pub get`), **G** moderation
+(report/block end-to-end, auto-hide at 3 distinct reporters, runbook in
+`docs/MODERATION.md`), **H** fluid system on Shelf/Collection/Settings/
+Fonts/Search/Backup/Auth + spring page transitions theme-wide, **I** zero
+hues left in `lib/` (only white/black-with-alpha scrims), **J** design
+tokens file, Aa reading sheet with live preview, reading-font shortlist
+(4 serif + DM Sans; older keys still render), category auto-suggest at
+publish, anonymous-publish explainer. **Not done / gated:** J's "text
+decides the form" reader layouts and replies-as-pieces (owner decisions
+pending, §10), scroll-motion garnish, server push FCM (needs Firebase
+config), everything in K (nothing has been seen on a device), and the
+release chores in L. The owner asked this question directly; keep this
 section honest as you progress.
 
 ## 7. What is LEFT (ordered; each item has acceptance criteria)
@@ -461,7 +480,13 @@ the UI words come from `Labels`.
 
 - Final names for the Shelf tab (currently "Shelf") and whether Replies should
   become ordinary pieces now or later.
-- Which 3-4 reading fonts to keep.
-- Whether to keep "Publish anonymously" and how to word what readers see.
-- Release signing fingerprint and the public domain for share links.
-- Whether the root junk files (`analyze_check.txt`, `gitstatus.txt`) can go.
+- ~~Which 3-4 reading fonts to keep.~~ Provisionally chosen by the agent:
+  Crimson Pro, EB Garamond, Lora, Spectral + DM Sans (`AppTypography.curatedReadingFonts`).
+  Change that one list if you want different faces.
+- ~~Whether to keep "Publish anonymously" and how to word what readers see.~~
+  Kept, with an explainer under the toggle ("Readers will see this as
+  Anonymous…"). Reword in the publish sheet if you prefer.
+- Release signing fingerprint (`ANDROID_CERT_SHA256` env var) and the public
+  domain for share links (manifest host placeholder + `WEB_URL` fallback).
+  Steps in `CLOUDFLARE_SETUP.md` ("Share links" and "Featured ranking").
+- ~~Whether the root junk files can go.~~ Deleted 2026-12-13 at owner request.

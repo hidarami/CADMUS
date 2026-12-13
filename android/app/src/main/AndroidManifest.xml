@@ -51,6 +51,19 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="cadmus" />
             </intent-filter>
+            <!-- Piece share links: https://cadmus-api.mikecairoo.workers.dev/p/<id>
+                 opens the app. Verification also needs the ANDROID_CERT_SHA256
+                 env var on the Worker (release signing fingerprint) — see
+                 CLOUDFLARE_SETUP.md "Share links". Until assetlinks.json
+                 verifies, links just open in a browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https"
+                      android:host="cadmus-api.mikecairoo.workers.dev"
+                      android:pathPrefix="/p/" />
+            </intent-filter>
         </activity>
         <!-- UCrop activity for image cropping -->
         <activity

@@ -32,10 +32,11 @@ for d in ('lib','test'):
         for f in fs:
             if f.endswith('.dart'): files.append(os.path.join(r,f))
 # syntax
-if not shutil.which('dart', path=env['PATH']):
+DART_CMD = shutil.which('dart', path=env['PATH'])
+if not DART_CMD:
     sys.exit('No `dart` found. Install Flutter (it includes dart), or run: '
              'python3 tool/agent/setup_offline_analyzer.py')
-res=subprocess.run(['dart','format','--output=none']+files,cwd=root,env=env,capture_output=True,text=True)
+res=subprocess.run([DART_CMD,'format','--output=none']+files,cwd=root,env=env,capture_output=True,text=True)
 out=res.stdout+res.stderr
 if 'could not be parsed' in out or 'Could not format' in out:
     print(out[:3000]); bad+=1
@@ -136,7 +137,7 @@ def imports_of(f,s):
     for m in re.finditer(r"^(?:import|export)\s+'([^']+)'",s,re.M):
         p=m.group(1)
         if p.startswith('dart:'): continue
-        if p.startswith('package:cadmus/'): t=os.path.join(root,'lib',p[len('package:cadmus/'):])
+        if p.startswith('package:cadmus/'): t=os.path.normpath(os.path.join(root,'lib',p[len('package:cadmus/'):]))
         elif p.startswith('package:'): continue
         else: t=os.path.normpath(os.path.join(os.path.dirname(f),p))
         out.add(t)

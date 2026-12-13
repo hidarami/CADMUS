@@ -162,7 +162,7 @@ class MenuPanel extends StatelessWidget {
     showModalBottomSheet<void>(
       context: outerContext,
       backgroundColor: bg,
-      shape: const RoundedRectangleBorder(
+      shape: const RoundedSuperellipseBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
@@ -208,6 +208,7 @@ class MenuPanel extends StatelessWidget {
                   BackupService.instance.exportBackup(outerContext);
                 },
               ),
+              const SizedBox(height: 10),
               _BackupTile(
                 icon: Icons.download_outlined,
                 label: 'Export pieces as JSON',
@@ -366,11 +367,11 @@ class _BackupTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Surface(
+      radius: 16,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
+      child: Row(
           children: [
             Icon(icon, size: 20, color: mutedColor),
             const SizedBox(width: 16),
@@ -405,7 +406,6 @@ class _BackupTile extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }

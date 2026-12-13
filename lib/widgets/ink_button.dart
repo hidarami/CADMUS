@@ -37,6 +37,9 @@ class InkButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.ink,
             shape: BoxShape.circle,
+            // A paper ring keeps the button readable when it sits over an
+            // ink-coloured hero (the Read panel's featured block).
+            border: Border.all(color: AppColors.paper, width: 2),
             boxShadow: SoftShadow.of(lift: 0.5),
           ),
           child: Icon(icon, size: 19, color: AppColors.paper),

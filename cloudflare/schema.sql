@@ -151,5 +151,51 @@ CREATE TABLE IF NOT EXISTS featured_entries (
   created_at TEXT NOT NULL
 );
 
+-- Scheduled featured pick: the Worker cron (every 6 hours) recomputes the
+-- ranking and stores the winner here (singleton row id = 1). An active
+-- editorial pin in featured_entries overrides it in responses.
+CREATE TABLE IF NOT EXISTS featured_current (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  entry_id TEXT NOT NULL,
+  reason TEXT,
+  computed_at TEXT NOT NULL
+);
+
+-- Every scheduled hero, newest last. Authors featured in the last 3 days
+-- are skipped for the next hero so one voice does not sit on top for days.
+CREATE TABLE IF NOT EXISTS featured_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  featured_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_featured_history_at ON featured_history(featured_at);
+
+-- Moderation. Reports: one per (reporter, target); an entry reported open
+-- by 3+ distinct users is auto-excluded from feed/featured queries (derived
+-- live from status='open' rows — set status to 'dismissed'/'actioned' in
+-- the runbook to restore it). A piece's own is_hidden switch is separate
+-- and untouched by this.
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  reporter_id TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  details TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL,
+  UNIQUE (reporter_id, target_type, target_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reports_target ON reports(target_type, target_id, status);
+CREATE INDEX IF NOT EXISTS idx_reports_open ON reports(status, created_at);
+
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker_id TEXT NOT NULL,
+  blocked_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+
 -- Tasks were removed from the app. On an existing deployment, run once:
 --   DROP TABLE IF EXISTS todos;

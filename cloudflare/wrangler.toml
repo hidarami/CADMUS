@@ -13,8 +13,25 @@ database_id = "21bba441-e459-44bb-95ff-3965eb32cbe6"
 binding = "BUCKET"
 bucket_name = "cadmus-media"
 
+# Recompute the scheduled featured pick every 6 hours (scheduled() handler).
+# Cron triggers are included on the Free plan (5 per account); the ranking
+# also computes live on GET /featured/ranked if no fresh pick exists.
+[triggers]
+crons = ["0 */6 * * *"]
+
+# Declared (empty) so dashboard-made variable changes stop drifting from
+# this file — the dashboard's "update your Wrangler configuration" prompt
+# (`"vars": {}`) refers to this table. Secrets (JWT_SECRET,
+# GOOGLE_WEB_CLIENT_ID, ADMIN_USER_IDS, ...) are managed separately via
+# `wrangler secret put` and are NOT listed here.
+[vars]
+
 # Optional (non-secret): Google OAuth web client id used to verify Google
 # ID tokens. Set as a Worker secret instead if you prefer it out of config:
 #   wrangler secret put GOOGLE_WEB_CLIENT_ID
 # [vars]
 # GOOGLE_WEB_CLIENT_ID = ""
+#
+# User ids (comma-separated) allowed to pin a featured piece (POST /featured).
+# Unset = nobody can pin. Set as a secret:
+#   wrangler secret put ADMIN_USER_IDS

@@ -141,6 +141,205 @@ const wbRow = (r) => r && {
 };
 const commentRow = (r) => r && { ...r, is_anonymous: toBool(r.is_anonymous) };
 
+// Brief in-isolate cache for GET featured/ranked (see the handler below).
+let featuredCache = null;
+
+// ── Featured ranking ──────────────────────────────────────────────────────────
+// What gets featured is decided here, the same for every viewer. The rules
+// are written down in product.md ("What gets featured"). These functions are
+// pure (rows in, ranking out) so they can be unit-tested with sample rows —
+// see cloudflare/test/featured.test.mjs.
+
+const FEATURED_MIN_WORDS = 150;
+const FEATURED_MAX_AGE_MS = 14 * 24 * 36e5;
+
+export function featuredWordCount(content) {
+  const t = (content || "").trim();
+  if (!t) return 0;
+  return t.split(/\s+/).filter(Boolean).length;
+}
+
+export function featuredEligible(row, nowMs) {
+  if (!row || toBool(row.is_hidden)) return false;
+  const created = Date.parse(row.created_at || "");
+  if (Number.isNaN(created)) return false;
+  const ageMs = nowMs - created;
+  if (ageMs < 0 || ageMs > FEATURED_MAX_AGE_MS) return false;
+  return featuredWordCount(row.content) >= FEATURED_MIN_WORDS;
+}
+
+// (appreciations*2 + comments*3 + uniqueViews*0.25) / (ageHours+6)^1.3
+// The decay is smooth: newer work can compete with older, much-appreciated
+// work, and nothing stays on top forever.
+export function featuredScore(row, nowMs, views = 0) {
+  const created = Date.parse(row.created_at || "");
+  const ageHours = Number.isNaN(created) ? 0 : Math.max(0, (nowMs - created) / 36e5);
+  const engagement = (row.clap_count || 0) * 2 + (row.comment_count || 0) * 3 + (views || 0) * 0.25;
+  return engagement / Math.pow(ageHours + 6, 1.3);
+}
+
+const viewsOf = (row) => row.views ?? row._views ?? 0;
+
+// opts: { pinnedRow, reportedIds:Set, recentHeroAuthorIds:Set }
+// Returns { pinnedRow, heroRow, items:[{row, score}], reason }.
+// Deterministic: score desc, then newest, then id — same input, same output
+// for every viewer.
+export function rankFeatured(rows, nowMs, opts = {}) {
+  const reportedIds = opts.reportedIds || new Set();
+  const recentHeroAuthors = opts.recentHeroAuthorIds || new Set();
+  const pinnedRow = opts.pinnedRow || null;
+
+  const pool = (rows || []).filter(
+    (r) => r && !toBool(r.is_hidden) && !reportedIds.has(r.id));
+  const eligible = pool.filter((r) => featuredEligible(r, nowMs));
+
+  const scored = eligible
+    .map((row) => ({ row, score: featuredScore(row, nowMs, viewsOf(row)) }))
+    .sort((a, b) =>
+      b.score - a.score ||
+      Date.parse(b.row.created_at) - Date.parse(a.row.created_at) ||
+      String(a.row.id).localeCompare(String(b.row.id)));
+
+  // One piece per author in the featured list.
+  const seenAuthors = new Set();
+  const items = [];
+  for (const s of scored) {
+    if (!seenAuthors.has(s.row.user_id)) {
+      seenAuthors.add(s.row.user_id);
+      items.push(s);
+    }
+  }
+
+  const engaged = (r) =>
+    (r.clap_count || 0) > 0 || (r.comment_count || 0) > 0 || viewsOf(r) > 0;
+  let heroRow = null;
+  let reason = null;
+  if (pinnedRow) {
+    heroRow = pinnedRow;
+    reason = "Featured · editor's pick";
+  } else if (items.length) {
+    // Prefer an engaged piece by an author who was not hero recently;
+    // then any item by a not-recent author; then the top item regardless.
+    let pick =
+      items.find((s) => engaged(s.row) && !recentHeroAuthors.has(s.row.user_id)) ||
+      items.find((s) => !recentHeroAuthors.has(s.row.user_id)) ||
+      items[0];
+    heroRow = pick.row;
+    reason = engaged(heroRow) ? "Featured · most appreciated lately" : "Featured · newly shared";
+  } else if (pool.length) {
+    // Nothing eligible: feature the newest piece overall so the hero is
+    // never empty while anything is published.
+    heroRow = pool.reduce((best, r) =>
+      !best ||
+      Date.parse(r.created_at) > Date.parse(best.created_at) ||
+      (Date.parse(r.created_at) === Date.parse(best.created_at) && String(r.id) < String(best.id))
+        ? r : best, null);
+    reason = "Featured · newly shared";
+  }
+  return { pinnedRow, heroRow, items, reason };
+}
+
+// The scheduled pick: same ranking, no pin. The cron job (see refreshFeatured
+// below) runs this every 6 hours and stores the winner, so the hero is a
+// considered, stable choice rather than whatever the scores say this minute.
+// opts: { reportedIds:Set, recentHeroAuthorIds:Set }
+export function selectScheduledHero(rows, nowMs, opts = {}) {
+  const ranked = rankFeatured(rows, nowMs, {
+    pinnedRow: null,
+    reportedIds: opts.reportedIds,
+    recentHeroAuthorIds: opts.recentHeroAuthorIds,
+  });
+  return { heroRow: ranked.heroRow, reason: ranked.reason, items: ranked.items };
+}
+
+// ── Featured persistence (featured_current + featured_history) ────────────────
+// featured_current holds the latest scheduled pick (singleton row id=1).
+// featured_history records every scheduled hero, which is how "an author
+// featured in the last 3 days is skipped" becomes real. Both tables are
+// created by schema.sql; every helper here fails soft (returns null/empty)
+// until they have been applied to the live database, and an active editorial
+// pin always overrides the scheduled pick in responses.
+
+const FEATURED_CURRENT_MAX_AGE_MS = 12 * 36e5;
+
+async function loadReportedIds(db) {
+  try {
+    const { results } = await db.prepare(
+      "SELECT target_id FROM reports WHERE target_type = 'entry' AND status = 'open' GROUP BY target_id HAVING COUNT(DISTINCT reporter_id) >= 3").all();
+    return new Set(results.map((r) => r.target_id));
+  } catch { return new Set(); }
+}
+
+async function loadRecentHeroAuthorIds(db, nowMs) {
+  const since = new Date(nowMs - 3 * 24 * 36e5).toISOString();
+  const ids = new Set();
+  try {
+    const { results } = await db.prepare(
+      "SELECT user_id FROM featured_history WHERE featured_at > ?").bind(since).all();
+    for (const r of results) ids.add(r.user_id);
+  } catch { /* history table not migrated yet */ }
+  try {
+    const { results } = await db.prepare(
+      `SELECT p.user_id FROM featured_entries f
+       JOIN published_entries p ON p.id = f.entry_id
+       WHERE f.created_at > ?`).bind(since).all();
+    for (const r of results) ids.add(r.user_id);
+  } catch { /* pins table always exists; stay soft anyway */ }
+  return ids;
+}
+
+async function loadFeaturedPool(db) {
+  const { results } = await db.prepare(
+    `SELECT p.*, (SELECT COUNT(*) FROM community_views v WHERE v.entry_id = p.id) AS views
+     FROM published_entries p WHERE p.is_hidden = 0
+     ORDER BY p.created_at DESC LIMIT 200`).all();
+  return results;
+}
+
+// Recompute and store the scheduled pick. Called by the cron trigger every
+// 6 hours; safe to call any time. Returns the hero row (or null).
+async function refreshFeatured(db, nowMs = Date.now()) {
+  const rows = await loadFeaturedPool(db);
+  const reportedIds = await loadReportedIds(db);
+  const recentHeroAuthorIds = await loadRecentHeroAuthorIds(db, nowMs);
+  const { heroRow, reason } = selectScheduledHero(rows, nowMs, { reportedIds, recentHeroAuthorIds });
+  const at = new Date(nowMs).toISOString();
+  if (heroRow) {
+    await db.prepare(
+      `INSERT INTO featured_current (id, entry_id, reason, computed_at) VALUES (1, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET entry_id = excluded.entry_id, reason = excluded.reason, computed_at = excluded.computed_at`)
+      .bind(heroRow.id, reason, at).run();
+    await db.prepare(
+      "INSERT INTO featured_history (entry_id, user_id, featured_at) VALUES (?, ?, ?)")
+      .bind(heroRow.id, heroRow.user_id, at).run();
+  } else {
+    await db.prepare("DELETE FROM featured_current WHERE id = 1").run();
+  }
+  featuredCache = null;
+  return heroRow;
+}
+
+// The stored scheduled pick, if it is fresh and still available in the pool.
+async function loadScheduledHero(db, rows, reportedIds, nowMs) {
+  try {
+    const cur = await db.prepare(
+      "SELECT entry_id, reason, computed_at FROM featured_current WHERE id = 1").first();
+    if (!cur) return null;
+    if (nowMs - Date.parse(cur.computed_at) > FEATURED_CURRENT_MAX_AGE_MS) return null;
+    if (reportedIds.has(cur.entry_id)) return null;
+    const row = rows.find((r) => r.id === cur.entry_id) || null;
+    return row ? { row, reason: cur.reason } : null;
+  } catch { return null; }
+}
+
+// Only user ids listed in the ADMIN_USER_IDS env var (comma-separated) may
+// pin a piece. With no env var set, nobody can — pinning is editor-only.
+function isAdmin(uid, env) {
+  if (!uid) return false;
+  const ids = (env.ADMIN_USER_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return ids.includes(uid);
+}
+
 // Generic upsert from a whitelist of columns. `skipOnConflict` columns keep
 // their stored values on update (counters, created_at).
 async function upsert(db, table, cols, row, skipOnConflict = []) {
@@ -191,6 +390,65 @@ export default {
     try {
       // ── Health ──
       if (path === "/health" && method === "GET") return json({ ok: true, service: "cadmus-api" });
+
+      // ── Android App Links verification ──
+      if (path === "/.well-known/assetlinks.json" && method === "GET") {
+        const fp = (env.ANDROID_CERT_SHA256 || "").trim();
+        const body = fp ? [{
+          relation: ["delegate_permission/common.handle_all_urls"],
+          target: {
+            namespace: "android_app",
+            package_name: "com.cadmus.app",
+            sha256_cert_fingerprints: [fp],
+          },
+        }] : [];
+        return new Response(JSON.stringify(body), {
+          headers: { "content-type": "application/json", ...CORS },
+        });
+      }
+
+      // ── Public piece landing page (/p/:id) ──
+      // Shared links land here: Open Graph tags for unfurls, an intent://
+      // button that opens the app when installed, and a download fallback.
+      if (seg[0] === "p" && seg.length === 2 && method === "GET") {
+        const esc = (s) => String(s ?? "")
+          .replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+        const row = await db.prepare(
+          "SELECT * FROM published_entries WHERE id = ? AND is_hidden = 0")
+          .bind(decodeURIComponent(seg[1])).first();
+        const page = (inner, status = 200) => new Response(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Cadmus</title><meta name="viewport" content="width=device-width, initial-scale=1">${inner}</head>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font-family:Georgia,serif">
+<div style="max-width:520px;padding:32px;text-align:center">${inner}</div></body></html>`,
+          { status, headers: { "content-type": "text/html; charset=utf-8", ...CORS } });
+        if (!row) {
+          return page(`<h1 style="font-size:28px">This piece is not here.</h1>
+<p>It may have been removed, or the link is wrong.</p>`, 404);
+        }
+        const title = (row.title || "").trim() ||
+          (row.content || "").split("\n").find((l) => l.trim()) || "Untitled";
+        const excerpt = (row.content || "")
+          .replaceAll(RegExp("#+\\s", "g"), "").replaceAll(RegExp("[*_`]", "g"), "")
+          .trim().slice(0, 200);
+        const author = toBool(row.is_anonymous) ? "Anonymous" : (row.display_name || "A Writer");
+        const image = (row.header_image || "").startsWith("http") ? row.header_image : "";
+        const download = env.WEB_URL || `https://${url.host}/`;
+        const intent = `intent://${url.host}/p/${encodeURIComponent(row.id)}#Intent;scheme=https;package=com.cadmus.app;S.browser_fallback_url=${encodeURIComponent(download)};end`;
+        const og = `
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(excerpt)}">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Cadmus">
+${image ? `<meta property="og:image" content="${esc(image)}">` : ""}`;
+        return page(`${og}
+<h1 style="font-size:30px;line-height:1.2;margin:0 0 8px">${esc(title)}</h1>
+<p style="opacity:.65;margin:0 0 16px">by ${esc(author)}</p>
+<p style="line-height:1.6;opacity:.85">${esc(excerpt)}…</p>
+<p style="margin-top:28px"><a href="${esc(intent)}" style="display:inline-block;background:#fff;color:#000;text-decoration:none;font-family:sans-serif;font-size:15px;font-weight:600;padding:13px 26px;border-radius:999px">Read in Cadmus</a></p>
+<p style="margin-top:14px;font-size:13px;opacity:.6">No app yet? <a style="color:#fff" href="${esc(download)}">Get Cadmus</a></p>`);
+      }
 
       // ── Media (public reads from R2) ──
       if (seg[0] === "media" && method === "GET") {
@@ -260,7 +518,10 @@ export default {
         ["GET", "published/:id/comments", "public"], ["POST", "published/:id/comments", "auth"],
         ["DELETE", "comments/:id", "auth"],
         ["POST", "published/:id/view", "auth"], ["GET", "views/total", "public"],
-        ["GET", "featured", "public"], ["POST", "featured", "auth"],
+        ["GET", "featured", "public"], ["GET", "featured/ranked", "public"], ["POST", "featured", "auth"],
+        // Moderation
+        ["POST", "reports", "auth"], ["GET", "blocks", "auth"],
+        ["POST", "blocks", "auth"], ["DELETE", "blocks/:id", "auth"],
         // Write-backs / reflections
         ["POST", "writebacks", "auth"], ["PATCH", "writebacks/:id", "auth"], ["DELETE", "writebacks/:id", "auth"],
         ["POST", "writebacks/:id/publish", "auth"],
@@ -346,8 +607,23 @@ export default {
       if (key === "GET published") {
         const page = Math.max(0, parseInt(url.searchParams.get("page") || "0", 10));
         const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10)));
-        const { results } = await db.prepare("SELECT * FROM published_entries WHERE is_hidden = 0 ORDER BY created_at DESC LIMIT ? OFFSET ?")
-          .bind(limit, page * limit).all();
+        // Auto-hide: entries with 3+ distinct open reporters drop out of the
+        // feed (the author's own is_hidden switch is separate). Falls back
+        // to the plain query until the reports table is migrated.
+        const autoHide = `AND id NOT IN (
+          SELECT target_id FROM reports
+          WHERE target_type = 'entry' AND status = 'open'
+          GROUP BY target_id HAVING COUNT(DISTINCT reporter_id) >= 3)`;
+        let results;
+        try {
+          ({ results } = await db.prepare(
+            `SELECT * FROM published_entries WHERE is_hidden = 0 ${autoHide} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+            .bind(limit, page * limit).all());
+        } catch {
+          ({ results } = await db.prepare(
+            "SELECT * FROM published_entries WHERE is_hidden = 0 ORDER BY created_at DESC LIMIT ? OFFSET ?")
+            .bind(limit, page * limit).all());
+        }
         return json(results.map(pubRow));
       }
       if (key === "GET published/mine") {
@@ -467,11 +743,125 @@ export default {
           .bind(nowIso()).first();
         return json(row || null);
       }
+      if (key === "GET featured/ranked") {
+        // Brief in-isolate cache: ranking is deterministic, and recomputing
+        // it on every request would just re-read the same rows.
+        if (featuredCache && Date.now() - featuredCache.at < 60000) {
+          return json(featuredCache.body);
+        }
+        const nowMs = Date.now();
+        // Candidates: the 200 newest visible pieces, with unique-view counts.
+        const { results: rows } = await db.prepare(
+          `SELECT p.*, (SELECT COUNT(*) FROM community_views v WHERE v.entry_id = p.id) AS views
+           FROM published_entries p WHERE p.is_hidden = 0
+           ORDER BY p.created_at DESC LIMIT 200`).all();
+
+        // Pieces reported by 3+ distinct users are out. The reports table
+        // arrives with moderation; until it exists, nothing is excluded.
+        let reportedIds = new Set();
+        try {
+          const { results } = await db.prepare(
+            "SELECT target_id FROM reports WHERE target_type = 'entry' AND status = 'open' GROUP BY target_id HAVING COUNT(DISTINCT reporter_id) >= 3").all();
+          reportedIds = new Set(results.map((r) => r.target_id));
+        } catch { /* no reports table yet */ }
+
+        // Authors of pieces featured (scheduled or pinned) in the last
+        // 3 days are skipped for a fresh hero pick, so the same voice
+        // does not sit on top for days.
+        const recentHeroAuthorIds = await loadRecentHeroAuthorIds(db, nowMs);
+
+        // An active editorial pin overrides the hero for its duration.
+        const pin = await db.prepare(
+          "SELECT entry_id FROM featured_entries WHERE featured_until > ? ORDER BY created_at DESC LIMIT 1")
+          .bind(nowIso()).first();
+        let pinnedRow = null;
+        if (pin) {
+          pinnedRow = rows.find((r) => r.id === pin.entry_id) || null;
+          if (!pinnedRow) {
+            const r = await db.prepare(
+              `SELECT p.*, (SELECT COUNT(*) FROM community_views v WHERE v.entry_id = p.id) AS views
+               FROM published_entries p WHERE p.id = ? AND p.is_hidden = 0`).bind(pin.entry_id).first();
+            if (r && !reportedIds.has(r.id)) pinnedRow = r;
+          }
+        }
+
+        const ranked = rankFeatured(rows, nowMs, { pinnedRow, reportedIds, recentHeroAuthorIds });
+        // Unless an editor has pinned a piece, the scheduled pick (refreshed
+        // by cron every 6 hours) is the hero. The live ranking above is the
+        // fallback when no fresh scheduled pick exists yet.
+        if (!pinnedRow) {
+          const scheduled = await loadScheduledHero(db, rows, reportedIds, nowMs);
+          if (scheduled) {
+            ranked.heroRow = scheduled.row;
+            ranked.reason = scheduled.reason;
+          }
+        }
+        const shape = (r) => r ? { ...pubRow(r), views: r.views ?? 0 } : null;
+        const body = {
+          pinned: shape(ranked.pinnedRow),
+          hero: shape(ranked.heroRow),
+          items: ranked.items.map((s) => ({ ...shape(s.row), score: s.score })),
+          reason: ranked.reason,
+        };
+        featuredCache = { at: nowMs, body };
+        return json(body);
+      }
       if (key === "POST featured") {
+        // Pinning is an editorial action: only ADMIN_USER_IDS may do it.
+        if (!isAdmin(uid, env)) return err("Only editors can pin a featured piece.", 403);
         const body = await req.json().catch(() => ({}));
         const until = new Date(Date.now() + (body.durationSeconds ?? 86400) * 1000).toISOString();
         await db.prepare("INSERT INTO featured_entries (entry_id, featured_until, created_at) VALUES (?, ?, ?)")
           .bind(body.entryId, until, nowIso()).run();
+        featuredCache = null;
+        return json({ ok: true });
+      }
+
+      // ── Moderation: reports + blocks ──
+      // Runbook (review/restore SQL): docs/MODERATION.md.
+      if (key === "POST reports") {
+        const body = await req.json().catch(() => ({}));
+        const targetType = String(body.target_type || "");
+        const targetId = String(body.target_id || "");
+        const reason = String(body.reason || "").trim();
+        if (!["entry", "reply", "comment", "user"].includes(targetType) || !targetId || !reason) {
+          return err("target_type, target_id and reason are required.");
+        }
+        if (reason.length > 200) return err("Reason is too long.");
+        const details = body.details ? String(body.details).slice(0, 1000) : null;
+        try {
+          await db.prepare(
+            `INSERT INTO reports (id, reporter_id, target_type, target_id, reason, details, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
+             ON CONFLICT(reporter_id, target_type, target_id) DO NOTHING`)
+            .bind(newId(), uid, targetType, targetId, reason, details, nowIso()).run();
+        } catch (e) {
+          return err("Reports are not available yet.", 503);
+        }
+        featuredCache = null;
+        return json({ ok: true });
+      }
+      if (key === "GET blocks") {
+        try {
+          const { results } = await db.prepare(
+            "SELECT blocked_id, created_at FROM blocks WHERE blocker_id = ? ORDER BY created_at DESC")
+            .bind(uid).all();
+          return json(results);
+        } catch { return json([]); }
+      }
+      if (key === "POST blocks") {
+        const body = await req.json().catch(() => ({}));
+        const blockedId = String(body.blocked_id || "");
+        if (!blockedId || blockedId === uid) return err("blocked_id is required and must not be yourself.");
+        await db.prepare(
+          "INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)")
+          .bind(uid, blockedId, nowIso()).run();
+        return json({ ok: true });
+      }
+      if (key === "DELETE blocks/:id") {
+        await db.prepare(
+          "DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?")
+          .bind(uid, params.id).run();
         return json({ ok: true });
       }
 
@@ -603,5 +993,15 @@ export default {
     } catch (e) {
       return err(`Server error: ${e.message}`, 500);
     }
+  },
+
+  // Cron: recompute the scheduled featured pick every 6 hours (see
+  // [triggers] in wrangler.toml). Fails soft — if the featured tables are
+  // not migrated yet, GET /featured/ranked still ranks live on demand.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(
+      refreshFeatured(env.DB).catch((e) => {
+        console.error("featured refresh failed:", e && e.message);
+      }));
   },
 };

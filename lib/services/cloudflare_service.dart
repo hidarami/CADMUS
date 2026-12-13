@@ -80,7 +80,7 @@ class CloudflareService implements BackendService {
         'Content-Type': 'application/json',
         // Descriptive UA: helps the Worker distinguish API clients behind
         // Cloudflare bot filtering on workers.dev subdomains.
-        'User-Agent': 'Cadmus/1.1.0',
+        'User-Agent': 'Cadmus/2.0.0',
         if (auth && _token != null) 'Authorization': 'Bearer $_token',
       };
 
@@ -217,7 +217,7 @@ class CloudflareService implements BackendService {
         return 'No ID token received from Google. Check GOOGLE_WEB_CLIENT_ID setup.';
       }
       final res = await _sendRaw('POST', '/auth/google', {'idToken': idToken});
-      return _authError(res);
+      return await _authError(res);
     } on PlatformException catch (e) {
       // Google Play Services error code 10 = DEVELOPER_ERROR: the Android
       // OAuth client in Google Cloud Console is missing or has the wrong
@@ -457,6 +457,62 @@ class CloudflareService implements BackendService {
     return (data['total'] as num?)?.toInt() ?? 0;
   }
 
+  /// The public landing-page URL for a published piece
+  /// (`https://<worker-domain>/p/<id>`). Empty when no backend is configured.
+  String pieceUrl(String entryId) =>
+      isConfigured ? '$_base/p/$entryId' : '';
+
+  // ── Moderation ──────────────────────────────────────────────────────────
+
+  Future<bool> createReport({
+    required String targetType,
+    required String targetId,
+    required String reason,
+    String? details,
+  }) async {
+    if (!isAuthenticated) return false;
+    final res = await _send('POST', '/reports', body: {
+      'target_type': targetType,
+      'target_id': targetId,
+      'reason': reason,
+      'details': details,
+    });
+    return res != null;
+  }
+
+  /// Ids this user has blocked, or null when the request failed (so callers
+  /// can tell "no blocks" apart from "offline" and keep the local set).
+  Future<List<String>?> getBlockedIds() async {
+    final data = await _send('GET', '/blocks');
+    if (data is! List) return null;
+    return data
+        .whereType<Map>()
+        .map((m) => m['blocked_id']?.toString())
+        .whereType<String>()
+        .toList();
+  }
+
+  Future<bool> blockUser(String blockedId) async {
+    if (!isAuthenticated) return false;
+    final res = await _send('POST', '/blocks', body: {'blocked_id': blockedId});
+    return res != null;
+  }
+
+  Future<bool> unblockUser(String blockedId) async {
+    if (!isAuthenticated) return false;
+    final res = await _send('DELETE', '/blocks/$blockedId');
+    return res != null;
+  }
+
+  /// Server-side featured ranking: `{pinned, hero, items, reason}` where
+  /// hero/items are published-entry rows. Null when offline/unavailable —
+  /// callers fall back to the client ranking over the loaded feed.
+  Future<Map<String, dynamic>?> getRankedFeatured() async {
+    final data = await _send('GET', '/featured/ranked', auth: false);
+    if (data is! Map) return null;
+    return Map<String, dynamic>.from(data);
+  }
+
   @override
   Future<Map<String, dynamic>?> getActiveFeatured() async {
     final data = await _send('GET', '/featured', auth: false);
@@ -484,7 +540,7 @@ class CloudflareService implements BackendService {
               headers: {
                 'Authorization': 'Bearer $_token',
                 'Content-Type': 'image/png',
-                'User-Agent': 'Cadmus/1.1.0',
+                'User-Agent': 'Cadmus/2.0.0',
               },
               body: bytes)
           .timeout(const Duration(seconds: 30));

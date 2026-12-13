@@ -245,6 +245,27 @@ class _PressableState extends State<Pressable>
   }
 }
 
+/// Clips a header block with an S-curve bottom edge: straight sides, then
+/// one smooth swoop across the bottom (the "learn up" reference shape).
+/// Used by the Read hero and the You header.
+class SCurveHeaderClipper extends CustomClipper<Path> {
+  const SCurveHeaderClipper();
+
+  @override
+  Path getClip(Size size) {
+    final w = size.width;
+    final h = size.height;
+    return Path()
+      ..lineTo(w, 0)
+      ..lineTo(w, h * 0.8)
+      ..cubicTo(w * 0.66, h * 1.04, w * 0.34, h * 0.6, 0, h * 0.88)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(SCurveHeaderClipper oldClipper) => false;
+}
+
 // ── Liquid reveal (big navigation moments) ───────────────────────────────────
 
 /// The outline of a blob of "ink" centred on [center] with the given

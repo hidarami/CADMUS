@@ -93,11 +93,11 @@ class EntryHeaderImage extends StatelessWidget {
     return Container(
       width: double.infinity,
       height: height,
-      color: const Color(0xFFE0D8CE),
+      color: const Color(0xFFEDEDED),
       child: const Icon(
         Icons.image_outlined,
         size: 48,
-        color: Color(0xFFB0A898),
+        color: Color(0xFFBDBDBD),
       ),
     );
   }

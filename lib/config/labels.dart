@@ -29,6 +29,50 @@ class Labels {
   static const String replies = 'Replies';
   static const String appreciate = 'Appreciate';
 
+  // Read panel
+  static const String segmentForYou = 'For you';
+  static const String segmentRecent = 'Recent';
+  static const String segmentSaved = 'Saved';
+  static const String continueReading = 'Continue reading';
+  static const String actionPublish = 'Publish';
+  static const String actionReport = 'Report';
+  static const String actionBlock = 'Block';
+  static const String actionUnblock = 'Unblock';
+  static const String actionRead = 'Read';
+  static const String featuredMostAppreciated =
+      'Featured · most appreciated lately';
+  static const String featuredNew = 'Featured · newly shared';
+  static const String nothingSharedYet = 'Nothing shared yet.';
+
+  /// The topic categories a piece can be published under. One list so the
+  /// Read panel chips and the publish sheet can never disagree.
+  static const List<String> readCategories = [
+    'All',
+    'Faith',
+    'Identity',
+    'Philosophy',
+    'Dreams',
+    'Society',
+    'Personal',
+    'Reflections',
+    'Gratitude',
+    'Grief & Loss',
+    'Love',
+    'Growth',
+    'Mental Health',
+    'Creativity',
+    'Nature',
+    'Travel',
+    'Family',
+    'Spirituality',
+    'Work & Career',
+    'Poetry',
+    'Nostalgia',
+    'Humor',
+    'Justice',
+    'Art',
+  ];
+
   // One line that says what Cadmus is for.
   static const String tagline = 'write anything.';
 

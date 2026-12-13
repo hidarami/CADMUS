@@ -4,12 +4,14 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/labels.dart';
 import '../../models/published_entry.dart';
-import '../../providers/app_state.dart';
-import '../../providers/palette_state.dart';
 import '../../providers/community_state.dart';
+import '../../widgets/report_dialog.dart';
 import '../../services/cloudflare_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
+import '../../widgets/user_avatar.dart';
 import 'community_entry_viewer.dart';
 import 'profile_screen.dart';
 
@@ -87,28 +89,13 @@ class _PublicProfileModalState extends State<PublicProfileModal> {
     }
   }
 
-  Color _avatarColor(String name) {
-    const colors = [
-      Color(0xFF7BA591), Color(0xFF5B8DB8), Color(0xFFD4820A),
-      Color(0xFF9472D4), Color(0xFFE87FA0), Color(0xFFD44A28),
-      Color(0xFF5A8A5C), Color(0xFF1B9B8D),
-    ];
-    final hash = name.codeUnits.fold(0, (a, b) => a + b);
-    return colors[hash % colors.length];
-  }
-
   @override
   Widget build(BuildContext context) {
-    final dark = context.watch<AppState>().isDarkMode;
-    final bg = dark ? AppColors.black : AppColors.white;
-    final textColor = dark ? AppColors.textDark : AppColors.textLight;
-    final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
-    final divColor = dark ? AppColors.dividerDark : AppColors.dividerLight;
-    final accentColor = context.watch<PaletteState>().accentColor;
-    final avatarColor = _avatarColor(widget.displayName);
-    final initial = widget.displayName.isNotEmpty
-        ? widget.displayName[0].toUpperCase()
-        : '?';
+    // Bicolor: ink on paper (the two swap in dark mode).
+    final bg = AppColors.paper;
+    final textColor = AppColors.ink;
+    final mutedColor = AppColors.ink.withValues(alpha: 0.58);
+    final divColor = AppColors.ink.withValues(alpha: 0.12);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.75,
@@ -137,72 +124,13 @@ class _PublicProfileModalState extends State<PublicProfileModal> {
             const SizedBox(height: 20),
 
             // ── Avatar + name ────────────────────────────────────────────
-            Builder(builder: (_) {
-              final isSelf = widget.userId == CloudflareService.instance.userId;
-              final selfPath =
-                  isSelf ? context.watch<CommunityState>().profileImagePath : null;
-              final hasSelfImg = selfPath != null &&
-                  selfPath.isNotEmpty &&
-                  File(selfPath).existsSync();
-              final hasRemoteImg =
-                  !isSelf && widget.imageUrl != null && widget.imageUrl!.isNotEmpty;
-
-              Widget inner;
-              if (hasSelfImg) {
-                inner = ClipOval(
-                  child: Image.file(File(selfPath),
-                      width: 80, height: 80, fit: BoxFit.cover),
-                );
-              } else if (hasRemoteImg) {
-                inner = ClipOval(
-                  child: Image.network(
-                    widget.imageUrl!,
-                    width: 80,
-                    height: 80,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Center(
-                      child: Text(initial,
-                          style: GoogleFonts.crimsonPro(
-                              fontSize: 32,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white)),
-                    ),
-                  ),
-                );
-              } else {
-                inner = Center(
-                  child: Text(
-                    initial,
-                    style: GoogleFonts.crimsonPro(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                );
-              }
-
-              return Container(
-                width: 80,
-                height: 80,
-                decoration: BoxDecoration(
-                  color: avatarColor,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: dark ? AppColors.black : Colors.white,
-                    width: 3,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: inner,
-              );
-            }),
+            UserAvatar(
+              name: widget.displayName,
+              userId: widget.userId,
+              remoteImageUrl: widget.imageUrl,
+              size: 84,
+              tapOpensProfile: false,
+            ),
             const SizedBox(height: 12),
             Text(
               widget.displayName,
@@ -217,10 +145,64 @@ class _PublicProfileModalState extends State<PublicProfileModal> {
               '@${widget.displayName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '')}',
               style: GoogleFonts.inter(
                 fontSize: 13,
-                color: accentColor,
+                color: mutedColor,
                 fontWeight: FontWeight.w500,
               ),
             ),
+            // ── Report / Block (other people only) ───────────────────────
+            if (widget.userId != CloudflareService.instance.userId) ...[
+              const SizedBox(height: 14),
+              Builder(builder: (ctx) {
+                final blocked =
+                    ctx.watch<CommunityState>().isBlocked(widget.userId);
+                final ink = AppColors.ink;
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => showReportDialog(
+                        ctx,
+                        targetType: 'user',
+                        targetId: widget.userId,
+                      ),
+                      icon: Icon(Icons.flag_outlined, size: 16, color: ink),
+                      label: Text(Labels.actionReport,
+                          style: TextStyle(color: ink)),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final state = ctx.read<CommunityState>();
+                        if (blocked) {
+                          await state.unblockUser(widget.userId);
+                        } else {
+                          await state.blockUser(widget.userId);
+                          if (ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              SnackBar(
+                                  content: Text(
+                                      'Blocked ${widget.displayName}. Their pieces will no longer appear.')),
+                            );
+                          }
+                        }
+                      },
+                      icon: Icon(
+                          blocked
+                              ? Icons.check_rounded
+                              : Icons.block_rounded,
+                          size: 16,
+                          color: ink),
+                      label: Text(
+                          blocked
+                              ? Labels.actionUnblock
+                              : Labels.actionBlock,
+                          style: TextStyle(color: ink)),
+                    ),
+                  ],
+                );
+              }),
+            ],
+
             const SizedBox(height: 18),
 
             // ── Stats ────────────────────────────────────────────────────
@@ -286,21 +268,21 @@ class _PublicProfileModalState extends State<PublicProfileModal> {
                             ),
                           ),
                         )
-                      : ListView.separated(
+                      : ListView.builder(
                           controller: sc,
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
                           itemCount: _entries.length,
-                          separatorBuilder: (_, __) => Divider(
-                              color: divColor.withValues(alpha: 0.5), height: 1),
-                          itemBuilder: (ctx, i) => _PublicEntryTile(
-                            entry: _entries[i],
-                            isDark: dark,
-                            textColor: textColor,
-                            mutedColor: mutedColor,
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      CommunityEntryViewer(entry: _entries[i])),
+                          itemBuilder: (ctx, i) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: _PublicEntryTile(
+                              entry: _entries[i],
+                              textColor: textColor,
+                              mutedColor: mutedColor,
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                    builder: (_) =>
+                                        CommunityEntryViewer(entry: _entries[i])),
+                              ),
                             ),
                           ),
                         ),
@@ -345,14 +327,12 @@ class _StatCol extends StatelessWidget {
 
 class _PublicEntryTile extends StatelessWidget {
   final PublishedEntry entry;
-  final bool isDark;
   final Color textColor;
   final Color mutedColor;
   final VoidCallback onTap;
 
   const _PublicEntryTile({
     required this.entry,
-    required this.isDark,
     required this.textColor,
     required this.mutedColor,
     required this.onTap,
@@ -378,67 +358,74 @@ class _PublicEntryTile extends StatelessWidget {
         entry.headerImage!.isNotEmpty &&
         File(entry.headerImage!).existsSync();
 
-    return GestureDetector(
+    return Surface(
+      radius: 16,
+      padding: const EdgeInsets.all(14),
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (hasImage) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.file(File(entry.headerImage!),
-                    width: 58, height: 58, fit: BoxFit.cover),
-              ),
-              const SizedBox(width: 12),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (entry.category != null && entry.category!.isNotEmpty)
-                    Text(
-                      entry.category!.toUpperCase(),
-                      style: GoogleFonts.inter(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.accent,
-                          letterSpacing: 0.8),
-                    ),
-                  const SizedBox(height: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (hasImage) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.file(File(entry.headerImage!),
+                  width: 58, height: 58, fit: BoxFit.cover),
+            ),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (entry.category != null && entry.category!.isNotEmpty)
                   Text(
-                    entry.title.isEmpty ? 'Untitled' : entry.title,
-                    style: GoogleFonts.crimsonPro(
-                        fontSize: 16,
+                    entry.category!.toUpperCase(),
+                    style: GoogleFonts.inter(
+                        fontSize: 9,
                         fontWeight: FontWeight.w700,
-                        color: textColor,
-                        height: 1.2),
+                        color: mutedColor,
+                        letterSpacing: 1.1),
+                  ),
+                const SizedBox(height: 2),
+                Text(
+                  entry.title.isEmpty ? 'Untitled' : entry.title,
+                  style: GoogleFonts.crimsonPro(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: textColor,
+                      height: 1.2),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (entry.content.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    entry.preview(80),
+                    style: GoogleFonts.inter(
+                        fontSize: 12, color: mutedColor, height: 1.4),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    '${_readTime(entry.content)}  ·  ${_relDate(entry.createdAt)}',
-                    style: GoogleFonts.inter(
-                        fontSize: 11, color: mutedColor.withValues(alpha: 0.7)),
-                  ),
                 ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              children: [
-                Icon(Icons.favorite_border_rounded,
-                    size: 13, color: mutedColor.withValues(alpha: 0.5)),
-                Text('${entry.clapCount}',
-                    style:
-                        GoogleFonts.inter(fontSize: 10, color: mutedColor)),
+                const SizedBox(height: 5),
+                Text(
+                  '${_readTime(entry.content)}  ·  ${_relDate(entry.createdAt)}',
+                  style: GoogleFonts.inter(fontSize: 11, color: mutedColor),
+                ),
               ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            children: [
+              Icon(Icons.favorite_border_rounded,
+                  size: 13, color: mutedColor.withValues(alpha: 0.7)),
+              Text('${entry.clapCount}',
+                  style:
+                      GoogleFonts.inter(fontSize: 10, color: mutedColor)),
+            ],
+          ),
+        ],
       ),
     );
   }

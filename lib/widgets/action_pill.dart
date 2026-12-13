@@ -2,6 +2,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../theme/app_colors.dart';
+
 /// Single shared glassmorphic action pill used by every entry/reflection
 /// viewer (Community feed, Reflection viewer, Library, homescreen reader).
 /// Fixed, non-scrolling layout — icon-only for Respond/Write Back so the
@@ -57,7 +59,7 @@ class ActionPill extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   decoration: BoxDecoration(
                     color: hasClapped
-                        ? const Color(0xFFE87FA0).withValues(alpha: 0.15)
+                        ? AppColors.ink.withValues(alpha: 0.15)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(28),
                   ),
@@ -68,7 +70,7 @@ class ActionPill extends StatelessWidget {
                         hasClapped ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                         key: ValueKey(hasClapped),
                         size: 18,
-                        color: hasClapped ? const Color(0xFFE87FA0) : Colors.white.withValues(alpha: 0.9),
+                        color: hasClapped ? AppColors.ink : Colors.white.withValues(alpha: 0.9),
                       ),
                     ),
                     const SizedBox(width: 7),
@@ -77,7 +79,7 @@ class ActionPill extends StatelessWidget {
                       style: GoogleFonts.inter(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: hasClapped ? const Color(0xFFE87FA0) : Colors.white.withValues(alpha: 0.9)),
+                          color: hasClapped ? AppColors.ink : Colors.white.withValues(alpha: 0.9)),
                     ),
                   ]),
                 ),

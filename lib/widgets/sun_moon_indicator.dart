@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/palette_state.dart';
+import '../theme/app_colors.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SUN / MOON GLYPH
@@ -12,7 +13,10 @@ import '../providers/palette_state.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 class SunMoonIndicator extends StatefulWidget {
-  const SunMoonIndicator({super.key});
+  /// Drawn in the paper colour, for when the glyph sits over an ink hero.
+  final bool inverted;
+
+  const SunMoonIndicator({super.key, this.inverted = false});
 
   @override
   State<SunMoonIndicator> createState() => _SunMoonIndicatorState();
@@ -50,7 +54,7 @@ class _SunMoonIndicatorState extends State<SunMoonIndicator>
   Widget build(BuildContext context) {
     final palette = context.watch<PaletteState>();
     final phase = palette.skyPhase;
-    final color = palette.sunMoonColor();
+    final color = widget.inverted ? AppColors.paper : palette.sunMoonColor();
 
     return AnimatedSwitcher(
       duration: const Duration(seconds: 2),

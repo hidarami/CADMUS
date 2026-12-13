@@ -1,1519 +1,87 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../models/entry.dart';
-import '../../models/published_entry.dart';
 import '../../config/labels.dart';
+import '../../models/entry.dart';
 import '../../providers/app_state.dart';
-import '../../providers/palette_state.dart';
 import '../../providers/community_state.dart';
-
-
+import '../../providers/palette_state.dart';
 import '../../services/cloudflare_service.dart';
 import '../../theme/app_colors.dart';
-import 'community_entry_viewer.dart';
-import 'public_profile_modal.dart';
-
-// ── Category constants ────────────────────────────────────────────────────────
-
-const _kCategories = [
-  'All',
-  'Faith',
-  'Identity',
-  'Philosophy',
-  'Dreams',
-  'Society',
-  'Personal',
-  'Reflections',
-  'Gratitude',
-  'Grief & Loss',
-  'Love',
-  'Growth',
-  'Mental Health',
-  'Creativity',
-  'Nature',
-  'Travel',
-  'Family',
-  'Spirituality',
-  'Work & Career',
-  'Poetry',
-  'Nostalgia',
-  'Humor',
-  'Justice',
-  'Art',
-];
-
-const _kCategoryIcons = <String, IconData>{
-  'All': Icons.apps_rounded,
-  'Faith': Icons.nightlight_round,
-  'Identity': Icons.person_outline_rounded,
-  'Philosophy': Icons.auto_stories_outlined,
-  'Dreams': Icons.cloud_outlined,
-  'Society': Icons.people_outline_rounded,
-  'Personal': Icons.favorite_border_rounded,
-  'Reflections': Icons.self_improvement_outlined,
-  'Gratitude': Icons.volunteer_activism_outlined,
-  'Grief & Loss': Icons.sentiment_very_dissatisfied_outlined,
-  'Love': Icons.favorite_rounded,
-  'Growth': Icons.trending_up_rounded,
-  'Mental Health': Icons.psychology_outlined,
-  'Creativity': Icons.palette_outlined,
-  'Nature': Icons.eco_outlined,
-  'Travel': Icons.flight_outlined,
-  'Family': Icons.family_restroom_outlined,
-  'Spirituality': Icons.spa_outlined,
-  'Work & Career': Icons.work_outline_rounded,
-  'Poetry': Icons.format_quote_rounded,
-  'Nostalgia': Icons.history_rounded,
-  'Humor': Icons.emoji_emotions_outlined,
-  'Justice': Icons.balance_rounded,
-  'Art': Icons.brush_outlined,
-};
-
-Color _categoryColor(String? cat) {
-  switch ((cat ?? '').toLowerCase()) {
-    case 'faith':
-    case 'religion':
-      return const Color(0xFF4A8A70);
-    case 'identity':
-      return const Color(0xFF5B8DB8);
-    case 'philosophy':
-      return const Color(0xFFD4820A);
-    case 'dreams':
-      return const Color(0xFF6A5AB8);
-    case 'society':
-      return const Color(0xFFD44A28);
-    case 'personal':
-      return const Color(0xFFE87FA0);
-    case 'reflections':
-      return const Color(0xFF9472D4);
-    case 'gratitude':
-      return const Color(0xFF5BA86A);
-    case 'grief & loss':
-    case 'grief':
-      return const Color(0xFF7A8299);
-    case 'love':
-      return const Color(0xFFD45880);
-    case 'growth':
-      return const Color(0xFF3E9E5F);
-    case 'mental health':
-      return const Color(0xFF7B9ED9);
-    case 'creativity':
-      return const Color(0xFFE87A40);
-    case 'nature':
-      return const Color(0xFF5A9A68);
-    case 'travel':
-      return const Color(0xFF3A85C8);
-    case 'family':
-      return const Color(0xFFD4A028);
-    case 'spirituality':
-      return const Color(0xFF9B7ED4);
-    case 'work & career':
-    case 'work':
-      return const Color(0xFF5A7A9A);
-    case 'poetry':
-      return const Color(0xFFB86A9A);
-    case 'nostalgia':
-      return const Color(0xFFC8904A);
-    case 'humor':
-      return const Color(0xFFE8B840);
-    case 'justice':
-      return const Color(0xFF7A6ABA);
-    case 'art':
-      return const Color(0xFFD46A8A);
-    default:
-      return AppColors.accent;
-  }
-}
-
-List<Color> _entryGradient(PublishedEntry entry) {
-  final cat = (entry.category ?? '').toLowerCase();
-  switch (cat) {
-    case 'faith':
-    case 'religion':
-      return [const Color(0xFF0D2415), const Color(0xFF1A4028)];
-    case 'identity':
-      return [const Color(0xFF0D1530), const Color(0xFF1A2550)];
-    case 'philosophy':
-      return [const Color(0xFF2A1508), const Color(0xFF503018)];
-    case 'dreams':
-      return [const Color(0xFF080D20), const Color(0xFF121A40)];
-    case 'society':
-      return [const Color(0xFF280A08), const Color(0xFF501510)];
-    case 'personal':
-      return [const Color(0xFF280A18), const Color(0xFF501530)];
-    case 'reflections':
-      return [const Color(0xFF180A28), const Color(0xFF301550)];
-    case 'gratitude':
-      return [const Color(0xFF0A2015), const Color(0xFF1A3A28)];
-    case 'grief & loss':
-    case 'grief':
-      return [const Color(0xFF131520), const Color(0xFF202535)];
-    case 'love':
-      return [const Color(0xFF280818), const Color(0xFF501030)];
-    case 'growth':
-      return [const Color(0xFF0A1F10), const Color(0xFF1A3820)];
-    case 'mental health':
-      return [const Color(0xFF0C1828), const Color(0xFF182540)];
-    case 'creativity':
-      return [const Color(0xFF251208), const Color(0xFF452218)];
-    case 'nature':
-      return [const Color(0xFF081808), const Color(0xFF102810)];
-    case 'travel':
-      return [const Color(0xFF081520), const Color(0xFF102838)];
-    case 'family':
-      return [const Color(0xFF201800), const Color(0xFF382800)];
-    case 'spirituality':
-      return [const Color(0xFF170828), const Color(0xFF2A1048)];
-    case 'work & career':
-    case 'work':
-      return [const Color(0xFF101820), const Color(0xFF1E2C38)];
-    case 'poetry':
-      return [const Color(0xFF200A18), const Color(0xFF381428)];
-    case 'nostalgia':
-      return [const Color(0xFF201808), const Color(0xFF382A10)];
-    case 'humor':
-      return [const Color(0xFF201A00), const Color(0xFF382E00)];
-    case 'justice':
-      return [const Color(0xFF100C20), const Color(0xFF201838)];
-    case 'art':
-      return [const Color(0xFF200810), const Color(0xFF381020)];
-    default:
-      final gradients = [
-        [const Color(0xFF0D1A28), const Color(0xFF1A3045)],
-        [const Color(0xFF1A0D28), const Color(0xFF351A45)],
-        [const Color(0xFF0D2018), const Color(0xFF1A3A28)],
-        [const Color(0xFF201A0D), const Color(0xFF403520)],
-      ];
-      final idx =
-          (entry.title.length + entry.authorLabel.length) % gradients.length;
-      return [gradients[idx][0], gradients[idx][1]];
-  }
-}
-
-String _readTime(String content) {
-  if (content.isEmpty) return '1 min read';
-  final words =
-      content.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
-  return '${(words / 200).ceil().clamp(1, 99)} min read';
-}
-
-/// Automatic featured-entry ranking: claps*3 + comments*2 + a recency bonus
-/// that decays over 7 days. Deterministic — every visitor sees the same
-/// featured entry for the same feed. Never user-controlled.
-double _featuredScore(PublishedEntry e) {
-  final ageHours = DateTime.now().difference(e.createdAt).inHours;
-  final recencyScore = (168 - ageHours).clamp(0, 168) / 168 * 10;
-  return e.clapCount * 3 + e.commentCount * 2 + recencyScore;
-}
-
-String _greetingText() {
-  final hour = DateTime.now().hour;
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  if (hour < 21) return 'Good evening';
-  return 'Good night';
-}
-
-String _relativeDate(DateTime dt) {
-  final diff = DateTime.now().difference(dt);
-  if (diff.inMinutes < 60) return 'Just now';
-  if (diff.inHours < 24) return 'Today';
-  if (diff.inDays == 1) return 'Yesterday';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  return DateFormat('MMM d').format(dt);
-}
-
-Color _avatarColor(String n) {
-  const colors = [
-    Color(0xFF7BA591),
-    Color(0xFF5B8DB8),
-    Color(0xFFD4820A),
-    Color(0xFF9472D4),
-    Color(0xFFE87FA0),
-    Color(0xFFD44A28),
-    Color(0xFF5A8A5C),
-    Color(0xFF1B9B8D),
-  ];
-  final hash = n.codeUnits.fold(0, (a, b) => a + b);
-  return colors[hash % colors.length];
-}
+import '../../theme/motion.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// COMMUNITY PANEL
-// ─────────────────────────────────────────────────────────────────────────────
-
-class CommunityPanel extends StatefulWidget {
-  const CommunityPanel({super.key});
-
-  @override
-  State<CommunityPanel> createState() => _CommunityPanelState();
-}
-
-class _CommunityPanelState extends State<CommunityPanel>
-    with AutomaticKeepAliveClientMixin, SingleTickerProviderStateMixin {
-  late TabController _tabController;
-  bool _initialized = false;
-  String _selectedCategory = 'All';
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _init());
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _init() async {
-    if (_initialized) return;
-    _initialized = true;
-    final state = context.read<CommunityState>();
-    await state.loadProfile();
-    await state.loadFeatured();
-    await state.loadBookmarks();
-    await state.loadFeed();
-  }
-
-  void _openPublishSheet() {
-    if (!CloudflareService.instance.isAuthenticated) {
-      _showAuthSheet();
-      return;
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _PublishSheet(
-        entries: context.read<AppState>().currentEntries,
-        onPublish: (entry, isAnon, displayName, category) async {
-          Navigator.pop(context);
-          final ok = await context.read<CommunityState>().publishEntry(
-                entry: entry,
-                isAnonymous: isAnon,
-                displayName: displayName,
-                category: category,
-              );
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content:
-                  Text(ok ? 'Published to community.' : 'Failed to publish.'),
-            ));
-            if (ok) _tabController.animateTo(1);
-          }
-        },
-      ),
-    );
-  }
-
-  void _showAuthSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => AuthSheet(
-        onSuccess: () {
-          Navigator.pop(context);
-          context.read<CommunityState>().loadProfile();
-          context.read<CommunityState>().loadMyPosts();
-          setState(() {});
-        },
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final dark = context.watch<AppState>().isDarkMode;
-    final bg = context.watch<PaletteState>().backgroundFor(dark);
-    final textColor = AppColors.readableText(bg);
-    final mutedColor = AppColors.readableMuted(bg);
-    final divColor = dark ? AppColors.dividerDark : AppColors.dividerLight;
-    final topPadding = MediaQuery.of(context).padding.top;
-    final accentColor = context.watch<PaletteState>().accentColor;
-    final communityState = context.watch<CommunityState>();
-    final displayName = communityState.profileDisplayName;
-
-    if (!CloudflareService.instance.isConfigured) {
-      return _SetupRequired(
-          isDark: dark, mutedColor: mutedColor, textColor: textColor);
-    }
-
-    final username = displayName ??
-        (CloudflareService.instance.userEmail?.split('@').first ?? 'there');
-
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(height: topPadding > 0 ? 60 : 80),
-
-          // ── Header ─────────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 20, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        Labels.tabRead,
-                        style: GoogleFonts.crimsonPro(
-                          fontSize: 34,
-                          fontWeight: FontWeight.w700,
-                          color: textColor,
-                          letterSpacing: -0.5,
-                          height: 1.0,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${_greetingText()}, $username.',
-                        style:
-                            GoogleFonts.inter(fontSize: 13, color: mutedColor),
-                      ),
-                      Text(
-                        'What would you like to read today?',
-                        style: GoogleFonts.inter(
-                            fontSize: 12, color: mutedColor.withValues(alpha: 0.65)),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                GestureDetector(
-                  onTap: _openPublishSheet,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(20),
-                      border:
-                          Border.all(color: AppColors.accent.withValues(alpha: 0.35)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.add_rounded,
-                            size: 15, color: AppColors.accent),
-                        const SizedBox(width: 5),
-                        Text('Publish',
-                            style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.accent)),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          // ── Tabs ───────────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: TabBar(
-              controller: _tabController,
-              tabs: const [
-                Tab(text: 'For You'),
-                Tab(text: 'Recent'),
-              ],
-              labelColor: accentColor,
-              unselectedLabelColor: mutedColor,
-              indicatorColor: accentColor,
-              indicatorSize: TabBarIndicatorSize.label,
-              dividerColor: Colors.transparent,
-            ),
-          ),
-
-          Divider(color: divColor, thickness: 0.5, height: 0),
-
-          // ── Content ────────────────────────────────────────────────────
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _ForYouTab(
-                  accentColor: accentColor,
-                  isDark: dark,
-                  textColor: textColor,
-                  mutedColor: mutedColor,
-                  selectedCategory: _selectedCategory,
-                  onCategoryChanged: (cat) =>
-                      setState(() => _selectedCategory = cat),
-                  onViewAll: () => _tabController.animateTo(1),
-                  onPublish: _openPublishSheet,
-                ),
-                _RecentTab(
-                  accentColor: accentColor,
-                  isDark: dark,
-                  textColor: textColor,
-                  mutedColor: mutedColor,
-                  onPublish: _openPublishSheet,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PROFILE AVATAR
-// ─────────────────────────────────────────────────────────────────────────────
-
-// ─────────────────────────────────────────────────────────────────────────────
-// FOR YOU TAB
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _ForYouTab extends StatelessWidget {
-  final Color accentColor;
-  final bool isDark;
-  final Color textColor;
-  final Color mutedColor;
-  final String selectedCategory;
-  final ValueChanged<String> onCategoryChanged;
-  final VoidCallback onViewAll;
-  final VoidCallback onPublish;
-
-  const _ForYouTab({
-    required this.accentColor,
-    required this.isDark,
-    required this.textColor,
-    required this.mutedColor,
-    required this.selectedCategory,
-    required this.onCategoryChanged,
-    required this.onViewAll,
-    required this.onPublish,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final state = context.watch<CommunityState>();
-    final feed = state.feed;
-
-    if (state.feedLoading && feed.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    final filtered = selectedCategory == 'All'
-        ? feed
-        : feed
-            .where((e) =>
-                (e.category ?? '').toLowerCase() ==
-                selectedCategory.toLowerCase())
-            .toList();
-
-    // Featured entry is fully automatic and always present whenever there's
-    // at least one entry in the current view — never a manual pin.
-    PublishedEntry? featured;
-    List<PublishedEntry> recentItems;
-    if (filtered.isEmpty) {
-      featured = null;
-      recentItems = const [];
-    } else {
-      final ranked = List<PublishedEntry>.of(filtered)
-        ..sort((a, b) => _featuredScore(b).compareTo(_featuredScore(a)));
-      featured = ranked.first;
-      recentItems = ranked.skip(1).take(8).toList();
-    }
-
-    return CustomScrollView(
-      physics: const BouncingScrollPhysics(),
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 12.0),
-            child: _CategoryChipsRow(
-              selectedCategory: selectedCategory,
-              onCategoryChanged: onCategoryChanged,
-              isDark: isDark,
-              mutedColor: mutedColor,
-            ),
-          ),
-        ),
-        if (feed.isEmpty)
-          SliverFillRemaining(
-            child: SingleChildScrollView(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.auto_stories_outlined,
-                        size: 52, color: mutedColor.withValues(alpha: 0.3)),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Nothing here yet.\nBe the first to share.',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.crimsonPro(
-                        fontSize: 18,
-                        fontStyle: FontStyle.italic,
-                        color: mutedColor.withValues(alpha: 0.6),
-                        height: 1.6,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    GestureDetector(
-                      onTap: onPublish,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                          border:
-                              Border.all(color: accentColor.withValues(alpha: 0.4)),
-                        ),
-                        child: Text('Share Something',
-                            style: GoogleFonts.inter(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: accentColor)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          )
-        else ...[
-          if (featured != null)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-                child: Text('Featured reply',
-                    style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: textColor)),
-              ),
-            ),
-          if (featured != null)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: _FeaturedCard(
-                  entry: featured,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                        builder: (_) => CommunityEntryViewer(entry: featured!)),
-                  ),
-                ),
-              ),
-            ),
-          if (recentItems.isNotEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 28, 24, 14),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Recently Shared',
-                        style: GoogleFonts.inter(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: textColor)),
-                    GestureDetector(
-                      onTap: onViewAll,
-                      child: Text('View all',
-                          style: GoogleFonts.inter(
-                              fontSize: 13,
-                              color: AppColors.accent,
-                              fontWeight: FontWeight.w500)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (ctx, i) {
-                final entry = recentItems[i];
-                return _CompactEntryCard(
-                  entry: entry,
-                  isDark: isDark,
-                  textColor: textColor,
-                  mutedColor: mutedColor,
-                  onTap: () => Navigator.of(ctx).push(
-                    MaterialPageRoute(
-                        builder: (_) => CommunityEntryViewer(entry: entry)),
-                  ),
-                  onAppreciate: () =>
-                      ctx.read<CommunityState>().toggleClap(entry.id),
-                );
-              },
-              childCount: recentItems.length,
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: SizedBox(height: MediaQuery.of(context).padding.bottom + 80),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// CATEGORY CHIPS ROW
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _CategoryChipsRow extends StatelessWidget {
-  final String selectedCategory;
-  final ValueChanged<String> onCategoryChanged;
-  final bool isDark;
-  final Color mutedColor;
-
-  const _CategoryChipsRow({
-    required this.selectedCategory,
-    required this.onCategoryChanged,
-    required this.isDark,
-    required this.mutedColor,
-  });
-
-  // Only the first few categories show inline as small tabs — the rest
-  // live behind the "⋯" button so the row stays quiet instead of a wall
-  // of giant pills.
-  static const int _visibleCount = 6;
-
-  void _showAllCategories(BuildContext context) {
-    final textColor = isDark ? AppColors.textDark : AppColors.textLight;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: isDark ? AppColors.black : AppColors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 8),
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: mutedColor.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('All Categories',
-                      style: GoogleFonts.crimsonPro(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: textColor)),
-                ),
-              ),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: _kCategories.length,
-                  itemBuilder: (_, i) {
-                    final cat = _kCategories[i];
-                    final isSelected = cat == selectedCategory;
-                    final color =
-                        cat == 'All' ? AppColors.accent : _categoryColor(cat);
-                    final icon = _kCategoryIcons[cat] ?? Icons.label_outline;
-                    return ListTile(
-                      leading: Icon(icon,
-                          size: 18, color: isSelected ? color : mutedColor),
-                      title: Text(cat,
-                          style: GoogleFonts.inter(
-                              fontSize: 14,
-                              fontWeight: isSelected
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: isSelected ? color : textColor)),
-                      trailing: isSelected
-                          ? Icon(Icons.check_rounded, size: 16, color: color)
-                          : null,
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        onCategoryChanged(cat);
-                      },
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final visible = _kCategories.take(_visibleCount).toList();
-    return SizedBox(
-      height: 34,
-      child: Row(
-        children: [
-          Expanded(
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(24, 0, 8, 0),
-              itemCount: visible.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 16),
-              itemBuilder: (_, i) {
-                final cat = visible[i];
-                final isSelected = cat == selectedCategory;
-                final color = cat == 'All' ? AppColors.accent : _categoryColor(cat);
-
-                return GestureDetector(
-                  onTap: () => onCategoryChanged(cat),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    padding: const EdgeInsets.only(bottom: 6),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: isSelected ? color : Colors.transparent,
-                          width: 2,
-                        ),
-                      ),
-                    ),
-                    child: Text(
-                      cat,
-                      style: GoogleFonts.inter(
-                        fontSize: 12.5,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w400,
-                        color: isSelected ? color : mutedColor,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          GestureDetector(
-            onTap: () => _showAllCategories(context),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 24, 0),
-              child: Icon(Icons.more_horiz_rounded,
-                  size: 20, color: mutedColor.withValues(alpha: 0.8)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// FEATURED CARD
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _FeaturedCard extends StatelessWidget {
-  final PublishedEntry entry;
-  final VoidCallback onTap;
-
-  const _FeaturedCard({required this.entry, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final hasImage = entry.headerImage != null &&
-        entry.headerImage!.isNotEmpty &&
-        File(entry.headerImage!).existsSync();
-    final gradient = _entryGradient(entry);
-    final catColor = _categoryColor(entry.category);
-    final communityState = context.watch<CommunityState>();
-    final author = entry.isOwner
-        ? (communityState.profileDisplayName ?? entry.authorLabel)
-        : entry.authorLabel;
-    final authorColor = _avatarColor(author);
-    final authorInitial = author.isNotEmpty ? author[0].toUpperCase() : '?';
-
-    final cardH = ((MediaQuery.of(context).size.width - 48) * 11 / 16)
-        .clamp(220.0, 340.0);
-    return GestureDetector(
-      onTap: onTap,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: SizedBox(
-          height: cardH,
-          child: Stack(
-            fit: StackFit.expand,
-            clipBehavior: Clip.hardEdge,
-            children: [
-              hasImage
-                  ? Image.file(File(entry.headerImage!),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          _GradientBox(gradient: gradient))
-                  : _GradientBox(gradient: gradient),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.25),
-                      Colors.black.withValues(alpha: 0.82),
-                    ],
-                    stops: const [0.0, 0.38, 1.0],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (entry.category != null && entry.category!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 9, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: catColor,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            entry.category!.toUpperCase(),
-                            style: GoogleFonts.inter(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              letterSpacing: 1.4,
-                            ),
-                          ),
-                        ),
-                      ),
-                    Text(
-                      entry.title.isEmpty ? 'Untitled' : entry.title,
-                      style: GoogleFonts.crimsonPro(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        height: 1.2,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (entry.content.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        entry.preview(90),
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          color: Colors.white.withValues(alpha: 0.72),
-                          height: 1.45,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        GestureDetector(
-                          onTap: () => PublicProfileModal.show(
-                            context,
-                            userId: entry.userId,
-                            displayName: author,
-                            imageUrl: entry.authorImageUrl,
-                          ),
-                          child: _AuthorAvatar(
-                              entry: entry,
-                              size: 28,
-                              authorColor: authorColor,
-                              authorInitial: authorInitial),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(author,
-                                  style: GoogleFonts.inter(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white)),
-                              Text(_readTime(entry.content),
-                                  style: GoogleFonts.inter(
-                                      fontSize: 10,
-                                      color: Colors.white.withValues(alpha: 0.6))),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 22, vertical: 9),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(22),
-                          ),
-                          child: Text('Read',
-                              style: GoogleFonts.inter(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.black87)),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GradientBox extends StatelessWidget {
-  final List<Color> gradient;
-  const _GradientBox({required this.gradient});
-
-  @override
-  Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: gradient,
-          ),
-        ),
-      );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// COMPACT ENTRY CARD
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _CompactEntryCard extends StatelessWidget {
-  final PublishedEntry entry;
-  final bool isDark;
-  final Color textColor;
-  final Color mutedColor;
-  final VoidCallback onTap;
-  final VoidCallback onAppreciate;
-
-  const _CompactEntryCard({
-    required this.entry,
-    required this.isDark,
-    required this.textColor,
-    required this.mutedColor,
-    required this.onTap,
-    required this.onAppreciate,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final hasImage = entry.headerImage != null &&
-        entry.headerImage!.isNotEmpty &&
-        File(entry.headerImage!).existsSync();
-    final gradient = _entryGradient(entry);
-    final catColor = _categoryColor(entry.category);
-    final communityState = context.watch<CommunityState>();
-    final author = entry.isOwner
-        ? (communityState.profileDisplayName ?? entry.authorLabel)
-        : entry.authorLabel;
-    final authorColor = _avatarColor(author);
-    final authorInitial = author.isNotEmpty ? author[0].toUpperCase() : '?';
-    final divColor = isDark ? AppColors.dividerDark : AppColors.dividerLight;
-
-    return Column(
-      children: [
-        GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: SizedBox(
-                    width: 86,
-                    height: 86,
-                    child: hasImage
-                        ? Image.file(File(entry.headerImage!),
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                _GradientBox(gradient: gradient))
-                        : _GradientBox(gradient: gradient),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (entry.category != null &&
-                              entry.category!.isNotEmpty)
-                            Text(
-                              entry.category!.toUpperCase(),
-                              style: GoogleFonts.inter(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: catColor,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                          const Spacer(),
-                          Text(_relativeDate(entry.createdAt),
-                              style: GoogleFonts.inter(
-                                  fontSize: 10, color: mutedColor)),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        entry.title.isEmpty ? 'Untitled' : entry.title,
-                        style: GoogleFonts.crimsonPro(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: textColor,
-                          height: 1.2,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (entry.content.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          entry.preview(65),
-                          style: GoogleFonts.inter(
-                              fontSize: 12, color: mutedColor, height: 1.4),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                      const SizedBox(height: 7),
-                      Row(
-                        children: [
-                          GestureDetector(
-                            onTap: () => PublicProfileModal.show(
-                              context,
-                              userId: entry.userId,
-                              displayName: author,
-                              imageUrl: entry.authorImageUrl,
-                            ),
-                            child: _AuthorAvatar(
-                                entry: entry,
-                                size: 18,
-                                authorColor: authorColor,
-                                authorInitial: authorInitial),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(author,
-                              style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: mutedColor)),
-                          const SizedBox(width: 5),
-                          Text(_readTime(entry.content),
-                              style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  color: mutedColor.withValues(alpha: 0.6))),
-                          const Spacer(),
-                          GestureDetector(
-                            onTap: () {
-                              HapticFeedback.lightImpact();
-                              onAppreciate();
-                            },
-                            child: Icon(
-                              entry.hasClapped
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              size: 15,
-                              color: entry.hasClapped
-                                  ? const Color(0xFFE87FA0)
-                                  : mutedColor.withValues(alpha: 0.5),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Icon(Icons.bookmark_border_rounded,
-                              size: 15, color: mutedColor.withValues(alpha: 0.5)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        Divider(
-            color: divColor,
-            thickness: 0.5,
-            height: 0,
-            indent: 24,
-            endIndent: 24),
-        const SizedBox(height: 14),
-      ],
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// RECENT TAB
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _RecentTab extends StatelessWidget {
-  final Color accentColor;
-  final bool isDark;
-  final Color textColor;
-  final Color mutedColor;
-  final VoidCallback onPublish;
-
-  const _RecentTab({
-    required this.accentColor,
-    required this.isDark,
-    required this.textColor,
-    required this.mutedColor,
-    required this.onPublish,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final state = context.watch<CommunityState>();
-
-    if (state.feedLoading && state.feed.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (state.feed.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.auto_stories_outlined,
-                size: 52, color: mutedColor.withValues(alpha: 0.3)),
-            const SizedBox(height: 14),
-            Text(
-              'Nothing shared yet.\nBe the first.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.crimsonPro(
-                fontSize: 18,
-                fontStyle: FontStyle.italic,
-                color: mutedColor.withValues(alpha: 0.6),
-                height: 1.6,
-              ),
-            ),
-            const SizedBox(height: 20),
-            GestureDetector(
-              onTap: onPublish,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                decoration: BoxDecoration(
-                  color: AppColors.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.accent.withValues(alpha: 0.4)),
-                ),
-                child: Text('Publish Something',
-                    style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.accent)),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: () => context.read<CommunityState>().loadFeed(refresh: true),
-      child: ListView.builder(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(0, 8, 0, 80),
-        itemCount: state.feed.length + (state.hasMore ? 1 : 0),
-        itemBuilder: (ctx, i) {
-          if (i == state.feed.length) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              context.read<CommunityState>().loadFeed();
-            });
-            return const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          return _FeedEntryCard(
-            entry: state.feed[i],
-            isDark: isDark,
-            textColor: textColor,
-            mutedColor: mutedColor,
-            onTap: () => Navigator.of(ctx).push(
-              MaterialPageRoute(
-                  builder: (_) => CommunityEntryViewer(entry: state.feed[i])),
-            ),
-            onAppreciate: () =>
-                context.read<CommunityState>().toggleClap(state.feed[i].id),
-          );
-        },
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// FEED ENTRY CARD
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _FeedEntryCard extends StatelessWidget {
-  final PublishedEntry entry;
-  final bool isDark;
-  final Color textColor;
-  final Color mutedColor;
-  final VoidCallback onTap;
-  final VoidCallback onAppreciate;
-
-  const _FeedEntryCard({
-    required this.entry,
-    required this.isDark,
-    required this.textColor,
-    required this.mutedColor,
-    required this.onTap,
-    required this.onAppreciate,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final hasImage = entry.headerImage != null &&
-        entry.headerImage!.isNotEmpty &&
-        File(entry.headerImage!).existsSync();
-    final gradient = _entryGradient(entry);
-    final catColor = _categoryColor(entry.category);
-    final communityState = context.watch<CommunityState>();
-    final author = entry.isOwner
-        ? (communityState.profileDisplayName ?? entry.authorLabel)
-        : entry.authorLabel;
-    final authorColor = _avatarColor(author);
-    final authorInitial = author.isNotEmpty ? author[0].toUpperCase() : '?';
-    final divColor = isDark ? AppColors.dividerDark : AppColors.dividerLight;
-
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: SizedBox(
-                        width: 98,
-                        height: 108,
-                        child: hasImage
-                            ? Image.file(File(entry.headerImage!),
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    _GradientBox(gradient: gradient))
-                            : _GradientBox(gradient: gradient),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              if (entry.category != null &&
-                                  entry.category!.isNotEmpty)
-                                Flexible(
-                                  child: Text(
-                                    entry.category!.toUpperCase(),
-                                    style: GoogleFonts.inter(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: catColor,
-                                      letterSpacing: 0.8,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              const Spacer(),
-                              Text(_relativeDate(entry.createdAt),
-                                  style: GoogleFonts.inter(
-                                      fontSize: 10, color: mutedColor)),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            entry.title.isEmpty ? 'Untitled' : entry.title,
-                            style: GoogleFonts.crimsonPro(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: textColor,
-                              height: 1.2,
-                            ),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            entry.preview(80),
-                            style: GoogleFonts.inter(
-                                fontSize: 12, color: mutedColor, height: 1.45),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 11),
-                Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => PublicProfileModal.show(
-                        context,
-                        userId: entry.userId,
-                        displayName: author,
-                        imageUrl: entry.authorImageUrl,
-                      ),
-                      child: _AuthorAvatar(
-                          entry: entry,
-                          size: 22,
-                          authorColor: authorColor,
-                          authorInitial: authorInitial),
-                    ),
-                    const SizedBox(width: 7),
-                    Text(author,
-                        style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: textColor)),
-                    const SizedBox(width: 6),
-                    Text(_readTime(entry.content),
-                        style:
-                            GoogleFonts.inter(fontSize: 11, color: mutedColor)),
-                    const Spacer(),
-                    GestureDetector(
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        onAppreciate();
-                      },
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            entry.hasClapped
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
-                            size: 16,
-                            color: entry.hasClapped
-                                ? const Color(0xFFE87FA0)
-                                : mutedColor,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            'Appreciate',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: entry.hasClapped
-                                  ? const Color(0xFFE87FA0)
-                                  : mutedColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.chat_bubble_outline_rounded,
-                            size: 14, color: mutedColor),
-                        const SizedBox(width: 3),
-                        Text('${entry.commentCount}',
-                            style: GoogleFonts.inter(
-                                fontSize: 11, color: mutedColor)),
-                      ],
-                    ),
-                    const SizedBox(width: 12),
-                    Icon(Icons.bookmark_border_rounded,
-                        size: 16, color: mutedColor.withValues(alpha: 0.55)),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          Divider(
-              color: divColor,
-              thickness: 0.5,
-              height: 0,
-              indent: 24,
-              endIndent: 24),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// MY POSTS TAB
+// COMMUNITY SHEETS
+// The Read panel itself lives in read_panel.dart. What remains here are the
+// two modal sheets it (and the menu) open: publishing one of your pieces,
+// and signing in / signing up. Bicolor only.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PUBLISH SHEET
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _PublishSheet extends StatefulWidget {
+class PublishSheet extends StatefulWidget {
   final List<Entry> entries;
   final void Function(
           Entry entry, bool isAnon, String? displayName, String? category)
       onPublish;
 
-  const _PublishSheet({required this.entries, required this.onPublish});
+  const PublishSheet({required this.entries, required this.onPublish});
 
   @override
-  State<_PublishSheet> createState() => _PublishSheetState();
+  State<PublishSheet> createState() => PublishSheetState();
 }
 
-class _PublishSheetState extends State<_PublishSheet> {
+class PublishSheetState extends State<PublishSheet> {
   Entry? _selected;
   bool _isAnon = false;
   String? _selectedCategory;
+  String? _suggestedCategory;
+
+  /// A gentle first guess at the category, from the piece's own words and
+  /// shape. Never required: picking any chip (or none) overrides it.
+  static String? _suggestCategory(Entry e) {
+    final text = '${e.title}\n${e.content}'.toLowerCase();
+    final lines =
+        e.content.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    if (lines.length >= 6) {
+      final avg =
+          lines.fold<int>(0, (s, l) => s + l.trim().length) / lines.length;
+      if (avg < 55) return 'Poetry';
+    }
+    const hints = <String, List<String>>{
+      'Gratitude': ['thank', 'grateful', 'blessing'],
+      'Grief & Loss': ['grief', 'passed away', 'miss you', 'i lost'],
+      'Love': ['i love', 'my love', 'darling'],
+      'Dreams': ['i dreamed', 'dreamt', 'nightmare', 'in my dream'],
+      'Nature': ['forest', 'ocean', 'mountain', 'the rain', 'sunrise'],
+      'Faith': ['god', 'pray', 'prayer', 'church', 'scripture'],
+      'Mental Health': ['anxiety', 'anxious', 'panic', 'depress'],
+      'Travel': ['journey', 'airport', 'flight', 'i travelled', 'i traveled'],
+      'Nostalgia': ['remember when', 'used to', 'those days', 'childhood'],
+    };
+    String? best;
+    var bestHits = 0;
+    hints.forEach((category, words) {
+      final hits = words.where((w) => text.contains(w)).length;
+      if (hits > bestHits) {
+        bestHits = hits;
+        best = category;
+      }
+    });
+    return best;
+  }
+
+  void _selectEntry(Entry e) {
+    setState(() {
+      _selected = e;
+      _suggestedCategory = _suggestCategory(e);
+      _selectedCategory ??= _suggestedCategory;
+    });
+  }
   late TextEditingController _nameCtrl;
   bool _loading = false;
 
@@ -1604,7 +172,7 @@ class _PublishSheetState extends State<_PublishSheet> {
                         final e = widget.entries[i];
                         final sel = _selected?.id == e.id;
                         return GestureDetector(
-                          onTap: () => setState(() => _selected = e),
+                          onTap: () => _selectEntry(e),
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 150),
                             margin: const EdgeInsets.only(bottom: 6),
@@ -1671,17 +239,27 @@ class _PublishSheetState extends State<_PublishSheet> {
                           fontWeight: FontWeight.w600,
                           color: mutedColor,
                           letterSpacing: 1.5)),
+                  if (_suggestedCategory != null &&
+                      _selectedCategory == _suggestedCategory) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Suggested from your writing — tap another to change it.',
+                      style: GoogleFonts.inter(
+                          fontSize: 11, color: mutedColor),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   SizedBox(
                     height: 36,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
-                      itemCount: _kCategories.length - 1,
+                      itemCount: Labels.readCategories.length - 1,
                       separatorBuilder: (_, __) => const SizedBox(width: 6),
                       itemBuilder: (_, i) {
-                        final cat = _kCategories[i + 1];
+                        final cat = Labels.readCategories[i + 1];
                         final isSel = _selectedCategory == cat;
-                        final color = _categoryColor(cat);
+                        final chipInk = AppColors.ink;
+                        final chipPaper = AppColors.paper;
                         return GestureDetector(
                           onTap: () => setState(
                               () => _selectedCategory = isSel ? null : cat),
@@ -1691,14 +269,14 @@ class _PublishSheetState extends State<_PublishSheet> {
                                 horizontal: 12, vertical: 6),
                             decoration: BoxDecoration(
                               color: isSel
-                                  ? color.withValues(alpha: 0.15)
+                                  ? chipInk
                                   : (dark
                                       ? Colors.white.withValues(alpha: 0.07)
                                       : Colors.black.withValues(alpha: 0.05)),
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
                                   color: isSel
-                                      ? color.withValues(alpha: 0.5)
+                                      ? chipInk
                                       : Colors.transparent,
                                   width: 1.5),
                             ),
@@ -1708,7 +286,7 @@ class _PublishSheetState extends State<_PublishSheet> {
                                     fontWeight: isSel
                                         ? FontWeight.w600
                                         : FontWeight.w400,
-                                    color: isSel ? color : mutedColor)),
+                                    color: isSel ? chipPaper : mutedColor)),
                           ),
                         );
                       },
@@ -1769,10 +347,22 @@ class _PublishSheetState extends State<_PublishSheet> {
                       ],
                     ),
                   ),
+                  if (_isAnon) ...[
+                    const SizedBox(height: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 30),
+                      child: Text(
+                        'Readers will see this as “Anonymous” — '
+                        'no name from your profile, and it cannot be traced back to you in the app.',
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: mutedColor, height: 1.45),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
-                    child: GestureDetector(
+                    child: Pressable(
                       onTap: (_selected == null || _loading)
                           ? null
                           : () async {
@@ -1796,12 +386,12 @@ class _PublishSheetState extends State<_PublishSheet> {
                         decoration: BoxDecoration(
                           color: _selected != null
                               ? accentColor.withValues(alpha: 0.12)
-                              : Colors.grey.withValues(alpha: 0.1),
+                              : mutedColor.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: _selected != null
                                 ? accentColor.withValues(alpha: 0.5)
-                                : Colors.grey.withValues(alpha: 0.2),
+                                : mutedColor.withValues(alpha: 0.2),
                           ),
                         ),
                         child: Center(
@@ -1999,7 +589,7 @@ class AuthSheetState extends State<AuthSheet>
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
-              child: GestureDetector(
+              child: Pressable(
                 onTap: _loading ? null : _submit,
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 14),
@@ -2040,7 +630,7 @@ class AuthSheetState extends State<AuthSheet>
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
-              child: GestureDetector(
+              child: Pressable(
                 onTap: _loading ? null : _signInWithGoogle,
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 14),
@@ -2110,130 +700,6 @@ class _InputField extends StatelessWidget {
               const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           hintText: hint,
           hintStyle: GoogleFonts.inter(fontSize: 14, color: mutedColor),
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// AUTHOR AVATAR
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _AuthorAvatar extends StatelessWidget {
-  final PublishedEntry entry;
-  final double size;
-  final Color authorColor;
-  final String authorInitial;
-
-  const _AuthorAvatar({
-    required this.entry,
-    required this.size,
-    required this.authorColor,
-    required this.authorInitial,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (entry.isOwner) {
-      final imagePath = context.read<CommunityState>().profileImagePath;
-      if (imagePath != null &&
-          imagePath.isNotEmpty &&
-          File(imagePath).existsSync()) {
-        return ClipOval(
-          child: Image.file(
-            File(imagePath),
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-          ),
-        );
-      }
-    } else if (entry.authorImageUrl != null &&
-        entry.authorImageUrl!.isNotEmpty) {
-      return ClipOval(
-        child: Image.network(
-          entry.authorImageUrl!,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Container(
-            width: size,
-            height: size,
-            decoration:
-                BoxDecoration(color: authorColor, shape: BoxShape.circle),
-            child: Center(
-              child: Text(authorInitial,
-                  style: GoogleFonts.inter(
-                      fontSize: size * 0.40,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white)),
-            ),
-          ),
-        ),
-      );
-    }
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: authorColor, shape: BoxShape.circle),
-      child: Center(
-        child: Text(
-          authorInitial,
-          style: GoogleFonts.inter(
-            fontSize: size * 0.40,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// SETUP REQUIRED
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _SetupRequired extends StatelessWidget {
-  final bool isDark;
-  final Color textColor;
-  final Color mutedColor;
-
-  const _SetupRequired(
-      {required this.isDark,
-      required this.textColor,
-      required this.mutedColor});
-
-  @override
-  Widget build(BuildContext context) {
-    final topPadding = MediaQuery.of(context).padding.top;
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(32, topPadding + 80, 32, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(Labels.tabRead,
-                style: GoogleFonts.crimsonPro(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    color: textColor)),
-            const SizedBox(height: 32),
-            Icon(Icons.cloud_off_rounded,
-                size: 48, color: mutedColor.withValues(alpha: 0.3)),
-            const SizedBox(height: 16),
-            Text('Cloud backend not configured.',
-                style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: textColor)),
-            const SizedBox(height: 8),
-            Text(
-                'Community features need a Cadmus Worker API.\nSet CLOUDFLARE_API_URL at build time\n(see CLOUDFLARE_SETUP.md).',
-                style: GoogleFonts.inter(
-                    fontSize: 13, color: mutedColor, height: 1.6)),
-          ],
         ),
       ),
     );

@@ -274,7 +274,7 @@ class EditorCanvasState extends State<EditorCanvas> {
     collect(RegExp(r'__(.+?)__'), const FormatAttrs(underline: true));
     collect(RegExp(r'~~(.+?)~~'), const FormatAttrs(strikethrough: true));
     collect(
-        RegExp(r'==(.+?)=='), const FormatAttrs(highlight: Color(0xFFFFFF00)));
+        RegExp(r'==(.+?)=='), const FormatAttrs(highlight: Color(0xFFD9D9D9)));
 
     rawMatches.sort((a, b) => a.$1.compareTo(b.$1));
 
@@ -1018,7 +1018,7 @@ class _ImageBlockWidget extends StatelessWidget {
         width: double.infinity,
         height: 200,
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF2A2218) : const Color(0xFFECE9E3),
+          color: isDark ? const Color(0xFF1F1F1F) : const Color(0xFFF0F0F0),
           borderRadius: BorderRadius.circular(12),
         ),
         child: const Icon(Icons.broken_image_outlined, size: 48),
@@ -1062,13 +1062,13 @@ class _ImageGridBlockWidget extends StatelessWidget {
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Container(
                               color: isDark
-                                  ? const Color(0xFF2A2218)
-                                  : const Color(0xFFECE9E3),
+                                  ? const Color(0xFF1F1F1F)
+                                  : const Color(0xFFF0F0F0),
                             ))
                     : Container(
                         color: isDark
-                            ? const Color(0xFF2A2218)
-                            : const Color(0xFFECE9E3),
+                            ? const Color(0xFF1F1F1F)
+                            : const Color(0xFFF0F0F0),
                       ),
               );
             }).toList(),
@@ -1196,7 +1196,7 @@ class _TweetBlockWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = isDark ? const Color(0xFF15202B) : const Color(0xFFF7F9F9);
+    final bg = isDark ? const Color(0xFF1F1F1F) : const Color(0xFFF5F5F5);
     final textColor = isDark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = isDark ? AppColors.mutedDark : AppColors.mutedLight;
 
@@ -1222,7 +1222,7 @@ class _TweetBlockWidget extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.link, color: Color(0xFF1DA1F2), size: 20),
+                  Icon(Icons.link, color: AppColors.ink, size: 20),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -1664,6 +1664,7 @@ class BlocksReadView extends StatelessWidget {
   final bool isDark;
   final String textAlignment;
   final String fontName;
+  final double fontScale;
   final void Function(String inspirationId)? onTapInspirationReflection;
 
   const BlocksReadView({
@@ -1672,6 +1673,7 @@ class BlocksReadView extends StatelessWidget {
     required this.isDark,
     this.textAlignment = 'left',
     this.fontName = 'crimsonPro',
+    this.fontScale = 1.0,
     this.onTapInspirationReflection,
   });
 
@@ -1704,7 +1706,8 @@ class BlocksReadView extends StatelessWidget {
           block: block,
           isDark: isDark,
           textAlignment: textAlignment,
-          fontName: fontName);
+          fontName: fontName,
+          fontScale: fontScale);
     } else if (block is ImageBlock) {
       return _ImageBlockWidget(block: block, isDark: isDark, isEditing: false);
     } else if (block is ImageGridBlock) {
@@ -1731,12 +1734,14 @@ class _TextBlockReadView extends StatefulWidget {
   final bool isDark;
   final String textAlignment;
   final String fontName;
+  final double fontScale;
 
   const _TextBlockReadView({
     required this.block,
     required this.isDark,
     required this.textAlignment,
     this.fontName = 'crimsonPro',
+    this.fontScale = 1.0,
   });
 
   @override
@@ -1899,31 +1904,31 @@ class _TextBlockReadViewState extends State<_TextBlockReadView> {
     switch (type) {
       case BlockType.heading1:
         return GoogleFonts.crimsonPro(
-            fontSize: 32,
+            fontSize: 32 * widget.fontScale,
             fontWeight: FontWeight.w700,
             color: color,
             height: 1.2);
       case BlockType.heading2:
         return GoogleFonts.crimsonPro(
-            fontSize: 26,
+            fontSize: 26 * widget.fontScale,
             fontWeight: FontWeight.w600,
             color: color,
             height: 1.25);
       case BlockType.heading3:
         return GoogleFonts.crimsonPro(
-            fontSize: 22,
+            fontSize: 22 * widget.fontScale,
             fontWeight: FontWeight.w600,
             color: color,
             height: 1.3);
       case BlockType.quote:
         return GoogleFonts.crimsonPro(
-            fontSize: 18,
+            fontSize: 18 * widget.fontScale,
             fontStyle: FontStyle.italic,
             color: color,
             height: 1.8);
       default:
         return AppTypography.bodyTextFor(widget.fontName, color,
-            size: 18, height: 1.8);
+            size: 18 * widget.fontScale, height: 1.8);
     }
   }
 
@@ -2001,7 +2006,7 @@ class _ReflectionHeaderWidget extends StatelessWidget {
                     : Container(
                         decoration: const BoxDecoration(
                           gradient: LinearGradient(
-                              colors: [Color(0xFF0D1A28), Color(0xFF1A3045)]),
+                              colors: [Color(0xFF000000), Color(0xFF2B2B2B)]),
                         ),
                         child: const Icon(Icons.auto_stories_outlined,
                             color: Colors.white30, size: 22),

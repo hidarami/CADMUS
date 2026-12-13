@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/editor_block.dart';
+import '../../theme/app_colors.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // RICH EDITOR CONTROLLER
@@ -492,9 +493,9 @@ class RichEditorController extends TextEditingController {
 
     if (attrs.link != null) {
       s = s.copyWith(
-        color: const Color(0xFF7BA591),
+        color: AppColors.ink,
         decoration: TextDecoration.underline,
-        decorationColor: const Color(0xFF7BA591),
+        decorationColor: AppColors.ink,
       );
     }
 

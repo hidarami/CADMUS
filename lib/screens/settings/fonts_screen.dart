@@ -6,6 +6,7 @@ import '../../providers/app_state.dart';
 import '../../providers/palette_state.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/motion.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FONTS SCREEN
@@ -15,46 +16,17 @@ import '../../theme/app_typography.dart';
 class FontsScreen extends StatelessWidget {
   const FontsScreen({super.key});
 
+  // Curated shortlist (see AppTypography.curatedReadingFonts). Older
+  // choices still render for existing pieces/preferences.
   static const _serifFonts = [
     'crimsonPro',
     'ebGaramond',
-    'cormorantGaramond',
-    'playfairDisplay',
-    'alegreya',
-    'spectral',
-    'cardo',
-    'sourceSerif4',
     'lora',
-    'merriweather',
-    'libreBaskerville',
-    'literata',
-    'ibmPlexSerif',
-    'ptSerif',
-    'domine',
-    'bitter',
+    'spectral',
   ];
 
   static const _sansFonts = [
-    'nunito',
-    'jost',
     'dmSans',
-    'workSans',
-    'manrope',
-    'outfit',
-    'karla',
-  ];
-
-  static const _stylizedFonts = [
-    'caveat',
-    'patrickHand',
-    'shadowsIntoLight',
-    'architectsDaughter',
-    'dancingScript',
-    'specialElite',
-    'courierPrime',
-    'bebasNeue',
-    'abrilFatface',
-    'permanentMarker',
   ];
 
   static const _sampleText = 'The light shifted at 3pm,\nand I began to write.';
@@ -86,8 +58,12 @@ class FontsScreen extends StatelessWidget {
                   children: [
                     GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
-                      child: Icon(Icons.chevron_left_rounded,
-                          size: 28, color: mutedColor),
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Icon(Icons.chevron_left_rounded,
+                            size: 28, color: mutedColor),
+                      ),
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -142,19 +118,16 @@ class FontsScreen extends StatelessWidget {
                           mutedColor: mutedColor,
                           onTap: () => appState.setPreferredFont(key),
                         )),
-                    const SizedBox(height: 8),
-                    _SectionHeader(label: 'STYLIZED', mutedColor: mutedColor),
-                    ..._stylizedFonts.map((key) => _FontCard(
-                          fontKey: key,
-                          displayName:
-                              AppTypography.fontDisplayNames[key] ?? key,
-                          sampleText: _sampleText,
-                          isSelected: appState.preferredFont == key,
-                          isDark: isDark,
-                          textColor: textColor,
-                          mutedColor: mutedColor,
-                          onTap: () => appState.setPreferredFont(key),
-                        )),
+                    const SizedBox(height: 24),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+                      child: Text(
+                        'Reading is best with a few well-loved faces. '
+                        'Older choices still work for pieces already saved with them.',
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: mutedColor, height: 1.5),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -217,18 +190,20 @@ class _FontCard extends StatelessWidget {
         ? Colors.white.withValues(alpha: isSelected ? 0.08 : 0.04)
         : Colors.black.withValues(alpha: isSelected ? 0.05 : 0.025);
 
-    return GestureDetector(
+    return Pressable(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: cardBg,
-          borderRadius: BorderRadius.circular(14),
-          border: isSelected
-              ? Border.all(color: AppColors.accent.withValues(alpha: 0.5), width: 1.5)
-              : Border.all(color: Colors.transparent, width: 1.5),
+          shape: Squircle.border(14,
+              side: isSelected
+                  ? BorderSide(
+                      color: AppColors.accent.withValues(alpha: 0.5),
+                      width: 1.5)
+                  : const BorderSide(color: Colors.transparent, width: 1.5)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,

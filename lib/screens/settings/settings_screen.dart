@@ -8,6 +8,7 @@ import '../../providers/app_state.dart';
 import '../../providers/palette_state.dart';
 import '../../theme/app_colors.dart';
 import 'about_section.dart';
+import 'blocked_people_screen.dart';
 import 'settings_section.dart';
 
 /// Settings screen — full-screen push, no back button (swipe left-to-right).
@@ -113,6 +114,18 @@ class SettingsScreen extends StatelessWidget {
                       onChanged: (v) => v
                           ? appState.setSanctuaryEnabled(true)
                           : _confirmDisableSanctuary(context, appState),
+                    ),
+                    SettingsNavTile(
+                      icon: Icons.block_rounded,
+                      label: 'Blocked people',
+                      description:
+                          'People whose pieces, comments and replies never appear.',
+                      isDark: isDark,
+                      bg: bg,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const BlockedPeopleScreen()),
+                      ),
                     ),
                   ],
                 ),

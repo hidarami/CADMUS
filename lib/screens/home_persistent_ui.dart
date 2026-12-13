@@ -18,10 +18,15 @@ class HomePersistentUI extends StatefulWidget {
   final ValueChanged<Offset> onMenuTap;
   final VoidCallback onSearchTap;
 
+  /// When true, the panel under the top bar is an ink hero (the Read
+  /// panel's featured block), so the sun/moon glyph switches to paper.
+  final bool inverted;
+
   const HomePersistentUI({
     super.key,
     required this.onMenuTap,
     required this.onSearchTap,
+    this.inverted = false,
   });
 
   @override
@@ -51,7 +56,7 @@ class _HomePersistentUIState extends State<HomePersistentUI> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             // Sun/Moon indicator, top-left, ALWAYS. No back button here.
-            const SunMoonIndicator(),
+            SunMoonIndicator(inverted: widget.inverted),
 
             Row(
               mainAxisSize: MainAxisSize.min,

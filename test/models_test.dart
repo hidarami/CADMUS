@@ -5,6 +5,7 @@ import 'package:cadmus/models/community_comment.dart';
 import 'package:cadmus/models/entry.dart';
 import 'package:cadmus/models/published_entry.dart';
 import 'package:cadmus/models/story.dart';
+import 'package:cadmus/models/featured_ranking.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Model + pure-logic tests.
@@ -335,6 +336,84 @@ void main() {
       );
 
       expect(comment.authorLabel, 'Anonymous');
+    });
+  });
+
+  group('Featured ranking', () {
+    final now = DateTime(2026, 12, 13, 12);
+
+    PublishedEntry piece({
+      required String id,
+      required String userId,
+      int daysAgo = 0,
+      int claps = 0,
+      int comments = 0,
+      int words = 200,
+    }) =>
+        PublishedEntry(
+          id: id,
+          userId: userId,
+          title: 'Piece $id',
+          content: List<String>.filled(words, 'word').join(' '),
+          clapCount: claps,
+          commentCount: comments,
+          createdAt: now.subtract(Duration(days: daysAgo)),
+        );
+
+    test('the most appreciated recent piece wins', () {
+      final quiet = piece(id: 'a', userId: 'u1', daysAgo: 2);
+      final loved = piece(id: 'b', userId: 'u2', daysAgo: 2, claps: 10);
+      final pick = pickFeatured([quiet, loved], now: now);
+      expect(pick!.entry.id, 'b');
+      expect(pick.reason, Labels.featuredMostAppreciated);
+    });
+
+    test('recency lets newer work compete', () {
+      // Same engagement, newer piece scores higher under the decay.
+      final older = piece(id: 'old', userId: 'u1', daysAgo: 10, claps: 5);
+      final newer = piece(id: 'new', userId: 'u2', daysAgo: 1, claps: 5);
+      expect(featuredScore(newer, now: now),
+          greaterThan(featuredScore(older, now: now)));
+      expect(pickFeatured([older, newer], now: now)!.entry.id, 'new');
+    });
+
+    test('short or old pieces are not eligible', () {
+      final short = piece(id: 's', userId: 'u1', words: 40, claps: 99);
+      final old = piece(id: 'o', userId: 'u2', daysAgo: 20, claps: 99);
+      expect(featuredEligible(short, now: now), isFalse);
+      expect(featuredEligible(old, now: now), isFalse);
+      expect(rankFeatured([short, old], now: now), isEmpty);
+    });
+
+    test('one piece per author in the ranked list', () {
+      final a1 = piece(id: 'a1', userId: 'u1', claps: 9);
+      final a2 = piece(id: 'a2', userId: 'u1', claps: 8);
+      final b1 = piece(id: 'b1', userId: 'u2', claps: 1);
+      final ranked = rankFeatured([a1, a2, b1], now: now);
+      expect(ranked.map((p) => p.entry.id), ['a1', 'b1']);
+    });
+
+    test('with no engagement the newest eligible piece is featured', () {
+      final older = piece(id: 'older', userId: 'u1', daysAgo: 3);
+      final newest = piece(id: 'newest', userId: 'u2', daysAgo: 1);
+      final pick = pickFeatured([older, newest], now: now);
+      expect(pick!.entry.id, 'newest');
+      expect(pick.reason, Labels.featuredNew);
+    });
+
+    test('the hero is never empty while the feed has anything', () {
+      final ancient = piece(id: 'z', userId: 'u1', daysAgo: 60, words: 5);
+      final pick = pickFeatured([ancient], now: now);
+      expect(pick!.entry.id, 'z');
+      expect(pickFeatured(const [], now: now), isNull);
+    });
+
+    test('ranking is deterministic regardless of input order', () {
+      final a = piece(id: 'a', userId: 'u1', daysAgo: 2, claps: 3);
+      final b = piece(id: 'b', userId: 'u2', daysAgo: 2, claps: 3);
+      final first = rankFeatured([a, b], now: now).map((p) => p.entry.id);
+      final second = rankFeatured([b, a], now: now).map((p) => p.entry.id);
+      expect(second, first);
     });
   });
 }

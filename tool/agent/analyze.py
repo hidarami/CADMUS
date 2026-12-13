@@ -15,7 +15,9 @@ import json, os, re, shutil, subprocess, sys
 
 ROOT = os.environ.get('CADMUS_ROOT') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = os.environ.get('CADMUS_ANALYZER_HOME') or os.path.expanduser('~/.cadmus-analyzer')
-DART = os.path.join(HOME, 'dartsdk', 'bin', 'dart')
+DART = os.path.join(HOME, 'dartsdk', 'bin', 'dart.exe')
+if not os.path.exists(DART):
+    DART = os.path.join(HOME, 'dartsdk', 'bin', 'dart')
 if not os.path.exists(DART):
     sys.exit('Offline analyzer not set up. Run: python3 tool/agent/setup_offline_analyzer.py')
 
@@ -35,7 +37,7 @@ openDatabase PdfPageFormat getApplicationDocumentsDirectory ImagePicker ImageSou
 AndroidUiSettings CropAspectRatioPreset IOSUiSettings EdgeInsets TextStyle FlutterLocalNotificationsPlugin
 AndroidNotificationChannel AndroidInitializationSettings DarwinInitializationSettings InitializationSettings
 NotificationDetails AndroidNotificationDetails Priority DarwinNotificationDetails openAppSettings MarkdownBody
-MarkdownStyleSheet'''.split())
+MarkdownStyleSheet AppLinks getInitialLink uriLinkStream'''.split())
 
 real, noisy = [], 0
 for line in raw.splitlines():
@@ -55,5 +57,4 @@ for line in raw.splitlines():
 for r in real:
     print(r)
 print(f'REAL issues: {len(real)}   (ignored third-party noise: {noisy})')
-print('Known and harmless: UNAWAITED_RETURN_IN_TRY_BLOCK in cloudflare_service.dart (was there before).')
 sys.exit(1 if any(r.startswith('ERROR') for r in real) else 0)

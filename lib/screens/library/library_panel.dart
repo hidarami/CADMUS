@@ -16,7 +16,9 @@ import '../../theme/app_colors.dart';
 import '../community/reflection_viewer.dart' show ReflectionViewer;
 import '../community/public_profile_modal.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/motion.dart';
 import '../../widgets/shared_widgets.dart';
+import '../../widgets/spring_segmented.dart';
 import 'library_empty_state.dart';
 import 'story_card.dart';
 
@@ -72,8 +74,6 @@ class _LibraryPanelState extends State<LibraryPanel>
         final textColor = dark ? AppColors.textDark : AppColors.textLight;
         final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
         final accent = context.watch<PaletteState>().accentColor;
-        final divColor =
-            dark ? AppColors.dividerDark : AppColors.dividerLight;
 
         if (!appState.isSanctuaryEnabled && _mainTab.index != 0) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -122,11 +122,11 @@ class _LibraryPanelState extends State<LibraryPanel>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const SizedBox(width: 12),
-                            GestureDetector(
+                            Pressable(
                               onTap: () => _createStory(context),
                               child: Container(
-                                width: 36,
-                                height: 36,
+                                width: 44,
+                                height: 44,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: dark
@@ -148,23 +148,15 @@ class _LibraryPanelState extends State<LibraryPanel>
 
                 // ── Main tabs: Stories | Reflections (hidden if Sanctuary off) ──
                 if (appState.isSanctuaryEnabled) ...[
-                  TabBar(
-                    controller: _mainTab,
-                    tabs: const [
-                      Tab(text: Labels.collections),
-                      Tab(text: Labels.replies),
-                    ],
-                    labelColor: accent,
-                    unselectedLabelColor: mutedColor,
-                    indicatorColor: accent,
-                    indicatorSize: TabBarIndicatorSize.label,
-                    dividerColor: Colors.transparent,
-                    labelStyle: GoogleFonts.inter(
-                        fontSize: 14, fontWeight: FontWeight.w600),
-                    unselectedLabelStyle: GoogleFonts.inter(
-                        fontSize: 14, fontWeight: FontWeight.w400),
+                  AnimatedBuilder(
+                    animation: _mainTab,
+                    builder: (_, __) => SpringSegmentedControl(
+                      labels: const [Labels.collections, Labels.replies],
+                      index: _mainTab.index,
+                      onChanged: (i) => _mainTab.animateTo(i),
+                    ),
                   ),
-                  Divider(color: divColor, thickness: 0.5, height: 8),
+                  const SizedBox(height: 12),
                 ] else
                   const SizedBox(height: 8),
 
@@ -372,7 +364,6 @@ class _ReflectionsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = communityState.receivedWriteBacks;
     final loading = communityState.writeBacksLoading;
-    final divColor = dark ? AppColors.dividerDark : AppColors.dividerLight;
 
     if (loading && items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
@@ -400,8 +391,7 @@ class _ReflectionsTab extends StatelessWidget {
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(0, 12, 0, 100),
       itemCount: items.length,
-      separatorBuilder: (_, __) =>
-          Divider(color: divColor, thickness: 0.5, height: 0),
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (ctx, i) => _ReceivedReflectionCard(
         key: ValueKey(items[i].hashCode),
         item: items[i],
@@ -457,7 +447,9 @@ class _ReceivedReflectionCard extends StatelessWidget {
     final inspirationId = item['inspiration_id'] as String?;
     final inspirationAuthor = item['inspiration_author'] as String?;
 
-    return GestureDetector(
+    return Surface(
+      radius: 16,
+      padding: const EdgeInsets.all(14),
       onTap: () {
         try {
           final reflection = Reflection.fromMap(item);
@@ -469,10 +461,7 @@ class _ReceivedReflectionCard extends StatelessWidget {
           debugPrint('[ReflectionCard] parse error: $e');
         }
       },
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: SizedBox(
@@ -483,7 +472,7 @@ class _ReceivedReflectionCard extends StatelessWidget {
                   : Container(
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
-                            colors: [Color(0xFF180A28), Color(0xFF301550)]),
+                            colors: [Color(0xFF000000), Color(0xFF2B2B2B)]),
                       ),
                       child: const Icon(Icons.auto_stories_outlined,
                           color: Colors.white24, size: 24),
@@ -599,7 +588,6 @@ class _ReceivedReflectionCard extends StatelessWidget {
             ]),
           ),
         ]),
-      ),
     );
   }
 }
@@ -612,10 +600,11 @@ class _LibraryAvatarCircle extends StatelessWidget {
   const _LibraryAvatarCircle({required this.name, required this.size});
 
   Color _color(String n) {
+    // Bicolor: neutral dark steps (white initial stays readable on all).
     const colors = [
-      Color(0xFF7BA591), Color(0xFF5B8DB8), Color(0xFFD4820A),
-      Color(0xFF9472D4), Color(0xFFE87FA0), Color(0xFFD44A28),
-      Color(0xFF5A8A5C), Color(0xFF1B9B8D),
+      Color(0xFF000000), Color(0xFF1F1F1F), Color(0xFF333333),
+      Color(0xFF404040), Color(0xFF262626), Color(0xFF4D4D4D),
+      Color(0xFF595959), Color(0xFF171717),
     ];
     return colors[n.codeUnits.fold(0, (a, b) => a + b) % colors.length];
   }

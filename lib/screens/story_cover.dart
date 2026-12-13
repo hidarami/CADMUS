@@ -79,16 +79,17 @@ class AutoCoverPainterWidget extends StatelessWidget {
 class _AutoCoverPainter extends CustomPainter {
   final String title;
 
-  // [base, mid, accent] — dark/rich tones for a painterly feel
+  // [base, mid, accent] — bicolor only: neutral steps from black to grey,
+  // varied per palette so different stories still look distinct.
   static const List<List<Color>> _palettes = [
-    [Color(0xFF0A0F2E), Color(0xFF1C1A55), Color(0xFF6A5FC0)], // indigo night
-    [Color(0xFF0B1F10), Color(0xFF1A3018), Color(0xFF507848)], // deep forest
-    [Color(0xFF2A1500), Color(0xFF4A2600), Color(0xFFA05028)], // amber ember
-    [Color(0xFF031520), Color(0xFF082038), Color(0xFF2A5888)], // ocean depth
-    [Color(0xFF280A18), Color(0xFF401428), Color(0xFF904858)], // rose dusk
-    [Color(0xFF1A1600), Color(0xFF302400), Color(0xFF806838)], // aged gold
-    [Color(0xFF050508), Color(0xFF0C0C18), Color(0xFF3030A0)], // ink night
-    [Color(0xFF220A0A), Color(0xFF38100C), Color(0xFF884040)], // terracotta
+    [Color(0xFF111111), Color(0xFF2B2B2B), Color(0xFF5A5A5A)],
+    [Color(0xFF0A0A0A), Color(0xFF1F1F1F), Color(0xFF4D4D4D)],
+    [Color(0xFF262626), Color(0xFF3D3D3D), Color(0xFF737373)],
+    [Color(0xFF000000), Color(0xFF171717), Color(0xFF333333)],
+    [Color(0xFF1A1A1A), Color(0xFF2E2E2E), Color(0xFF666666)],
+    [Color(0xFF404040), Color(0xFF595959), Color(0xFF8C8C8C)],
+    [Color(0xFF121212), Color(0xFF242424), Color(0xFF4A4A4A)],
+    [Color(0xFF1F1F1F), Color(0xFF333333), Color(0xFF5F5F5F)],
   ];
 
   const _AutoCoverPainter({required this.title});

@@ -20,8 +20,8 @@ import '../../theme/app_colors.dart';
 import '../../widgets/shared_widgets.dart';
 import '../../widgets/action_pill.dart';
 import '../editor/editor_canvas.dart';
-import 'community_entry_viewer.dart'
-    show SanctuaryShareSheet, CommunityEntryViewer;
+import 'community_entry_viewer.dart' show CommunityEntryViewer;
+import '../../widgets/share/share_sheet.dart';
 import 'reflection_editor_screen.dart';
 import 'write_back_sheet.dart';
 
@@ -163,8 +163,9 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
     final replies =
         await CloudflareService.instance.getReflectionReplies(_reflection.id);
     if (mounted) {
+      final state = context.read<CommunityState>();
       setState(() {
-        _replies = replies;
+        _replies = replies.where((r) => !state.isBlocked(r.userId)).toList();
         _repliesLoading = false;
       });
     }
@@ -767,13 +768,14 @@ class _AvatarCircle extends StatelessWidget {
       {required this.name, required this.size, this.imagePath, this.imageUrl});
 
   Color _color(String n) {
+    // Bicolor: neutral dark steps (white initial stays readable on all).
     const colors = [
-      Color(0xFF7BA591),
-      Color(0xFF5B8DB8),
-      Color(0xFFD4820A),
-      Color(0xFF9472D4),
-      Color(0xFFE87FA0),
-      Color(0xFFD44A28),
+      Color(0xFF000000),
+      Color(0xFF1F1F1F),
+      Color(0xFF333333),
+      Color(0xFF404040),
+      Color(0xFF262626),
+      Color(0xFF4D4D4D),
     ];
     return colors[n.codeUnits.fold(0, (a, b) => a + b) % colors.length];
   }

@@ -166,17 +166,20 @@ def write_sky_engine():
     for name, meta in sorted(libs.items()):
         target = name if name != 'ui' else 'ui'
         uri = meta['uri'] if name != 'ui' else 'ui/ui.dart'
-        rel = os.path.relpath(os.path.join(SDK, 'lib', uri), lib_dir)
+        rel = os.path.relpath(os.path.join(SDK, 'lib', uri), lib_dir).replace('\\', '/')
         y += f'  "dart:{target}": "{rel}"\n'
     if 'ui' not in libs:
-        y += f'  "dart:ui": "{os.path.relpath(os.path.join(SDK, "lib", "ui", "ui.dart"), lib_dir)}"\n'
+        rel = os.path.relpath(os.path.join(SDK, "lib", "ui", "ui.dart"), lib_dir).replace('\\', '/')
+        y += f'  "dart:ui": "{rel}"\n'
     open(os.path.join(lib_dir, '_embedder.yaml'), 'w').write(y)
     open(os.path.join(SKY, 'pubspec.yaml'), 'w').write('name: sky_engine\nenvironment:\n  sdk: ^3.0.0\n')
 
 
 def write_package_config():
     def pkg(name, root, lang):
-        return {'name': name, 'rootUri': 'file://' + root, 'packageUri': 'lib/', 'languageVersion': lang}
+        # Path.as_uri() works on both POSIX and Windows (file:///E:/...).
+        from pathlib import Path
+        return {'name': name, 'rootUri': Path(root).as_uri(), 'packageUri': 'lib/', 'languageVersion': lang}
     pkgs = [
         pkg('flutter', os.path.join(FLUTTER, 'packages', 'flutter'), '3.9'),
         pkg('characters', os.path.join(PK, 'core', 'pkgs', 'characters'), '3.4'),

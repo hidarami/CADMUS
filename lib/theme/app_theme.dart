@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_colors.dart';
 import 'app_typography.dart';
+import 'motion.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // APP THEME
@@ -9,6 +10,33 @@ import 'app_typography.dart';
 // Page background colors are applied at the screen level, not here —
 // ThemeData only sets the base scaffolding and component defaults.
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Android page pushes: a short rise + fade on a critically damped spring.
+class _SpringPageTransitions extends PageTransitionsBuilder {
+  const _SpringPageTransitions();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    const curve = SpringCurve(stiffness: 170, seconds: 0.45);
+    final curved = CurvedAnimation(parent: animation, curve: curve);
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.035),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      ),
+    );
+  }
+}
 
 class AppTheme {
   AppTheme._();
@@ -64,9 +92,7 @@ class AppTheme {
       // ── Dialog ───────────────────────────────────────────────────────────
       dialogTheme: DialogThemeData(
         backgroundColor: bg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+        shape: Squircle.border(20),
         titleTextStyle: AppTypography.panelHeader(text),
         contentTextStyle: AppTypography.menuItem(text),
       ),
@@ -74,7 +100,7 @@ class AppTheme {
       // ── Bottom Sheet ─────────────────────────────────────────────────────
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: bg,
-        shape: const RoundedRectangleBorder(
+        shape: const RoundedSuperellipseBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         modalElevation: 8,
@@ -102,9 +128,7 @@ class AppTheme {
         contentTextStyle: AppTypography.menuItem(
           dark ? AppColors.textDark : AppColors.white,
         ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
+        shape: Squircle.border(14),
         behavior: SnackBarBehavior.floating,
       ),
 
@@ -135,9 +159,12 @@ class AppTheme {
       ),
 
       // ── Page Transitions ──────────────────────────────────────────────────
+      // Pushes glide on a critically damped spring (no bounce, no overshoot).
+      // The two liquid moments (menu, new piece) use LiquidRoute instead and
+      // are unaffected.
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.android: _SpringPageTransitions(),
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
         },
       ),
