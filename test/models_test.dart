@@ -135,7 +135,8 @@ void main() {
     test('fromMap tolerates sparse and corrupt stored data', () {
       final sparse = Entry.fromMap(<String, dynamic>{});
       expect(sparse.title, '');
-      expect(sparse.storyId, '');
+      // DB v10: a missing/empty storyId is a loose piece (null), not ''.
+      expect(sparse.storyId, isNull);
       expect(sparse.images, isEmpty);
 
       final corrupt = Entry.fromMap({
