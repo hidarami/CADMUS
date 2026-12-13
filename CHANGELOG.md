@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Added a scroll-driven wave to Read, cover parallax, tab transitions and a pen-nib C that draws itself at launch.
+- Added editor publishing with confirmation and visible back and edit actions for readers. Public Story sharing copies the URL separately for Instagram’s Link sticker.
+- Distinguished missing web client configuration from Google’s Android registration error.
+
 - Restored the profile arch and made the name, bio and counts visible in both themes.
 - Protected the featured byline from clipping and removed the false empty message on Read. Topics now use one selector.
 - Made publishing a two-step choice and added a scrollable sign-in sheet. Reduced menu type and added display, reading and export controls to Settings.

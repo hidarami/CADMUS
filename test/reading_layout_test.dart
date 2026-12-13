@@ -12,6 +12,20 @@ void main() {
     }
   });
 
+  test('A moving wave sweeps across the byline and recedes on reverse scroll',
+      () {
+    const size = Size(360, 320);
+    const byline = Offset(55, 260);
+    final still = const SCurveHeaderClipper().getClip(size);
+    final moving = const SCurveHeaderClipper(progress: .5).getClip(size);
+    expect(still.contains(byline), isTrue);
+    expect(moving.contains(byline), isFalse);
+    expect(moving.contains(const Offset(300, 180)), isTrue);
+    expect(
+        const SCurveHeaderClipper(progress: 0).getClip(size).contains(byline),
+        isTrue);
+  });
+
   test('The profile arch rises behind the centered portrait', () {
     for (final width in [320.0, 360.0, 600.0]) {
       final path = const ProfileArchClipper().getClip(Size(width, 224));

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -70,7 +71,7 @@ class _ReadPanelState extends State<ReadPanel>
   bool get wantKeepAlive => true;
 
   double _heroHeight(BuildContext context) =>
-      (MediaQuery.sizeOf(context).height * 0.42).clamp(300.0, 440.0);
+      (MediaQuery.sizeOf(context).height * .36).clamp(260.0, 330.0);
 
   @override
   void initState() {
@@ -92,7 +93,12 @@ class _ReadPanelState extends State<ReadPanel>
     final threshold =
         (_heroKey.currentContext?.size?.height ?? _heroHeight(context)) -
             (topPad + 64);
-    final v = _scroll.offset < threshold;
+    final sweep = MediaQuery.disableAnimationsOf(context)
+        ? 0.0
+        : 68 *
+            math.sin(math.pi *
+                (_scroll.offset / _heroHeight(context)).clamp(0.0, 1.0));
+    final v = _scroll.offset + sweep < threshold;
     if (v != _inverted) {
       _inverted = v;
       widget.onInvertedChanged(v);
@@ -240,19 +246,35 @@ class _ReadPanelState extends State<ReadPanel>
             parent: AlwaysScrollableScrollPhysics()),
         slivers: [
           SliverToBoxAdapter(
-            child: ClipPath(
-              clipper: const SCurveHeaderClipper(),
+            child: AnimatedBuilder(
               key: _heroKey,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: heroH),
-                child: _FeaturedHero(
-                  pick: pick,
-                  loading: state.feedLoading && feed.isEmpty,
-                  topInset: topPad + 64,
-                  onOpen: pick == null ? null : () => _openEntry(pick.entry),
-                  onPublish: _openPublishSheet,
+              animation: _scroll,
+              child: RepaintBoundary(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: heroH),
+                  child: _FeaturedHero(
+                    pick: pick,
+                    loading: state.feedLoading && feed.isEmpty,
+                    topInset: topPad + 54,
+                    onOpen: pick == null ? null : () => _openEntry(pick.entry),
+                    onPublish: _openPublishSheet,
+                  ),
                 ),
               ),
+              builder: (context, panel) {
+                final offset = _scroll.hasClients &&
+                        !MediaQuery.disableAnimationsOf(context)
+                    ? _scroll.offset.clamp(0.0, heroH)
+                    : 0.0;
+                return ClipPath(
+                  clipper: SCurveHeaderClipper(progress: offset / heroH),
+                  child: ColoredBox(
+                    color: AppColors.ink,
+                    child: Transform.translate(
+                        offset: Offset(0, offset * .33), child: panel),
+                  ),
+                );
+              },
             ),
           ),
           SliverToBoxAdapter(
@@ -305,11 +327,6 @@ class _ReadPanelState extends State<ReadPanel>
                           ])),
                     ),
                   )),
-                  if (pick != null)
-                    TextButton.icon(
-                        onPressed: _openPublishSheet,
-                        icon: const Icon(Icons.edit_outlined, size: 16),
-                        label: const Text(Labels.actionPublish)),
                 ]),
               ),
             ),
@@ -398,7 +415,16 @@ class _ReadPanelState extends State<ReadPanel>
             ),
           if (_segment != 2 && state.hasMore && feed.isNotEmpty)
             const SliverToBoxAdapter(child: _LoadMoreSentinel()),
-          const SliverToBoxAdapter(child: SizedBox(height: 110)),
+          SliverLayoutBuilder(builder: (_, constraints) {
+            // Even a single featured piece can roll back to expose the tabs.
+            final extent =
+                constraints.viewportMainAxisExtent + heroH - topPad - 72;
+            return SliverToBoxAdapter(
+                child: SizedBox(
+              height:
+                  math.max(110.0, extent - constraints.precedingScrollExtent),
+            ));
+          }),
         ],
       ),
     );
@@ -431,7 +457,7 @@ class _FeaturedHero extends StatelessWidget {
     final entry = pick?.entry;
 
     final content = Padding(
-      padding: EdgeInsets.fromLTRB(24, topInset + 12, 24, 54),
+      padding: EdgeInsets.fromLTRB(24, topInset + 6, 24, 54),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,

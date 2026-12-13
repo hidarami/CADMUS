@@ -8,23 +8,11 @@ import '../config/labels.dart';
 import '../providers/app_state.dart';
 import '../providers/palette_state.dart';
 import '../theme/app_colors.dart';
+import '../theme/motion.dart';
 import 'home_screen.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// SPLASH SCREEN — "The Letter"
-//
-// Cadmus is the figure of Greek myth who brought the alphabet to Greece. The
-// splash tells that story in about three seconds:
-//
-//   1. An early angular letter (the shape behind gamma) is drawn in one ink
-//      stroke, with a small drop of ink leading the line.
-//   2. The stroke flows and softens into a round C.
-//   3. The wordmark "Cadmus" settles in, one letter at a time.
-//   4. A short line fades in underneath, then the app fades in.
-//
-// One controller drives everything, so it costs one repaint per frame.
-// Tapping skips ahead. With "reduce motion" on, it is a short fade instead.
-// ─────────────────────────────────────────────────────────────────────────────
+// The mark writes itself from the upper terminal to the split nib.
+// Only the small canvas repaints while the stroke travels.
 
 /// The line under the wordmark.
 const String kSplashTagline = Labels.tagline;
@@ -38,8 +26,8 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  static const Duration _fullDuration = Duration(milliseconds: 3200);
-  static const Duration _reducedDuration = Duration(milliseconds: 500);
+  static const Duration _fullDuration = Duration(milliseconds: 2450);
+  static const Duration _reducedDuration = Duration(milliseconds: 180);
 
   late final AnimationController _ctrl;
   bool _disposed = false;
@@ -85,7 +73,9 @@ class _SplashScreenState extends State<SplashScreen>
         pageBuilder: (_, anim, __) => const HomeScreen(),
         transitionsBuilder: (_, anim, __, child) =>
             FadeTransition(opacity: anim, child: child),
-        transitionDuration: const Duration(milliseconds: 450),
+        transitionDuration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 360),
       ),
     );
   }
@@ -112,7 +102,7 @@ class _SplashScreenState extends State<SplashScreen>
     final bg = dark ? AppColors.black : AppColors.white;
     final ink = dark ? AppColors.textDark : AppColors.textLight;
     final muted = dark ? AppColors.mutedDark : AppColors.mutedLight;
-    final accent = AppColors.accent.withValues(alpha: 1.0);
+    final reduced = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
       backgroundColor: bg,
@@ -122,19 +112,28 @@ class _SplashScreenState extends State<SplashScreen>
         child: AnimatedBuilder(
           animation: _ctrl,
           builder: (context, _) {
-            final t = _ctrl.value;
+            final t = reduced ? 1.0 : _ctrl.value;
             return Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: 150,
-                    height: 150,
-                    child: CustomPaint(
-                      painter: _LetterPainter(
-                        draw: _phase(t, 0.04, 0.40, Curves.easeInOut),
-                        morph: _phase(t, 0.40, 0.68, Curves.easeInOutCubic),
-                        color: accent,
+                  Transform.translate(
+                    offset: Offset(
+                        0, 38 * (1 - _phase(t, .43, .84, const SpringCurve()))),
+                    child: Transform.scale(
+                      scale:
+                          1.26 - .26 * _phase(t, .42, .85, const SpringCurve()),
+                      child: RepaintBoundary(
+                        child: SizedBox.square(
+                          dimension: 146,
+                          child: CustomPaint(
+                              painter: CadmusMarkPainter(
+                            progress:
+                                _phase(t, .01, .61, Curves.easeInOutCubic),
+                            color: ink,
+                            paper: bg,
+                          )),
+                        ),
                       ),
                     ),
                   ),
@@ -142,7 +141,7 @@ class _SplashScreenState extends State<SplashScreen>
                   _Wordmark(t: t, color: ink),
                   const SizedBox(height: 14),
                   Opacity(
-                    opacity: _phase(t, 0.82, 1.0, Curves.easeOut),
+                    opacity: _phase(t, 0.76, .96, Curves.easeOut),
                     child: Text(
                       kSplashTagline,
                       style: GoogleFonts.crimsonPro(
@@ -183,13 +182,13 @@ class _Wordmark extends StatelessWidget {
   Widget build(BuildContext context) {
     final letters = <Widget>[];
     for (int i = 0; i < _word.length; i++) {
-      final start = 0.62 + i * 0.035;
-      final v = _phase(t, start, start + 0.18, Curves.easeOutCubic);
+      final start = 0.48 + i * 0.044;
+      final v = _phase(t, start, start + 0.27, const SpringCurve());
       letters.add(
         Opacity(
           opacity: v,
           child: Transform.translate(
-            offset: Offset(0, (1 - v) * 10),
+            offset: Offset(0, (1 - v) * 26),
             child: Text(
               _word[i],
               style: GoogleFonts.crimsonPro(
@@ -207,94 +206,59 @@ class _Wordmark extends StatelessWidget {
   }
 }
 
-// ── The letter ───────────────────────────────────────────────────────────────
-
-/// Draws a single ink stroke that starts as an angular early letter and ends
-/// as a round C. Both shapes are sampled with the same number of points, so
-/// the shape can be blended point by point.
-class _LetterPainter extends CustomPainter {
-  /// 0..1: how much of the stroke has been drawn.
-  final double draw;
-
-  /// 0..1: how far the angular letter has flowed into the round C.
-  final double morph;
-
+/// The nib and outline share their coordinates with tool/cadmus_icon.py.
+class CadmusMarkPainter extends CustomPainter {
+  const CadmusMarkPainter(
+      {required this.progress, required this.color, required this.paper});
+  final double progress;
   final Color color;
+  final Color paper;
 
-  const _LetterPainter({
-    required this.draw,
-    required this.morph,
-    required this.color,
-  });
-
-  static const int _samples = 96;
-
-  // Angular letter: a top bar and a downstroke (the shape behind gamma).
-  static const Offset _a = Offset(0.76, 0.24);
-  static const Offset _b = Offset(0.30, 0.24);
-  static const Offset _c = Offset(0.30, 0.78);
-
-  static Offset _angular(double s) {
-    const firstLen = 0.46; // length of the top bar
-    if (s <= firstLen) {
-      return Offset.lerp(_a, _b, s / firstLen)!;
-    }
-    return Offset.lerp(_b, _c, (s - firstLen) / (1 - firstLen))!;
-  }
-
-  static Offset _round(double s) {
-    const center = Offset(0.52, 0.50);
-    const radius = 0.30;
-    final angle = -0.22 * math.pi - s * 1.56 * math.pi;
-    return Offset(
-      center.dx + radius * math.cos(angle),
-      center.dy + radius * math.sin(angle),
-    );
-  }
+  static final _letter = Path()
+    ..moveTo(76, 34)
+    ..cubicTo(72, 12, 19, 8, 18, 50)
+    ..cubicTo(17, 81, 50, 91, 69, 73)
+    ..lineTo(76, 71)
+    ..lineTo(82, 49)
+    ..lineTo(61, 57)
+    ..lineTo(57, 68)
+    ..cubicTo(42, 78, 33, 64, 34, 48)
+    ..cubicTo(35, 23, 58, 16, 66, 33)
+    ..cubicTo(67, 42, 77, 42, 76, 34)
+    ..close();
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (draw <= 0) return;
-
-    final path = Path();
-    for (int i = 0; i < _samples; i++) {
-      final s = i / (_samples - 1);
-      final p = Offset.lerp(_angular(s), _round(s), morph)!;
-      final pt = Offset(p.dx * size.width, p.dy * size.height);
-      if (i == 0) {
-        path.moveTo(pt.dx, pt.dy);
-      } else {
-        path.lineTo(pt.dx, pt.dy);
-      }
+    canvas.save();
+    canvas.scale(size.width / 100, size.height / 100);
+    final ink = Paint()..color = color;
+    const start = -.39;
+    final sweep = -math.pi * 1.93 * progress;
+    canvas.save();
+    if (progress < 1) {
+      canvas.clipPath(Path()
+        ..moveTo(50, 50)
+        ..arcTo(const Rect.fromLTWH(0, 0, 100, 100), start, sweep, false)
+        ..close());
     }
-
-    final metrics = path.computeMetrics().toList();
-    if (metrics.isEmpty) return;
-    final metric = metrics.first;
-    final drawn = metric.extractPath(0, metric.length * draw);
-
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.05
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(drawn, stroke);
-
-    // The drop of ink that leads the line while it is being drawn.
-    if (draw < 1.0) {
-      final tangent = metric.getTangentForOffset(metric.length * draw);
-      if (tangent != null) {
-        canvas.drawCircle(
-          tangent.position,
-          size.width * 0.045,
-          Paint()..color = color,
-        );
-      }
+    canvas.drawPath(_letter, ink);
+    final cut = Paint()
+      ..color = paper
+      ..strokeWidth = 1.9;
+    canvas.drawLine(const Offset(69, 63), const Offset(83, 48), cut);
+    canvas.drawCircle(const Offset(69, 63), 3.1, cut);
+    canvas.restore();
+    if (progress < 1) {
+      final angle = start + sweep;
+      final point =
+          Offset(50 + 26 * math.cos(angle), 50 + 26 * math.sin(angle));
+      canvas.drawCircle(
+          point, 4.8 * (1 - _phase(progress, .84, 1, Curves.easeOut)), ink);
     }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_LetterPainter old) =>
-      old.draw != draw || old.morph != morph || old.color != color;
+  bool shouldRepaint(CadmusMarkPainter old) =>
+      old.progress != progress || old.color != color || old.paper != paper;
 }

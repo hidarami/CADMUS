@@ -1,21 +1,19 @@
-
 // The inline comments sheet in this file is intentionally dormant: the backend
 // stays live but the sheet is not currently reachable from the UI. Kept for the
 // upcoming comments redesign instead of being deleted.
 // ignore_for_file: unused_element
 
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-
 import '../../models/entry.dart';
 import '../../providers/app_state.dart';
 import '../../providers/palette_state.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
 import '../editor/editor_screen.dart';
 import '../../services/cloudflare_service.dart';
 import '../../models/published_entry.dart';
@@ -118,8 +116,27 @@ class _EntryReadScreenState extends State<EntryReadScreen> {
             behavior: HitTestBehavior.translucent,
             child: _ReadContent(entry: _entry, isDark: dark),
           ),
-          // ── Glassmorphic community stats pill / share pill ────────────────
-      _PublishedStatsPill(entryId: _entry.id, entry: _entry),
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 6,
+            left: 14,
+            right: 14,
+            child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton.filled(
+                      tooltip: 'Back',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 20)),
+                  IconButton.filled(
+                      tooltip: 'Edit piece',
+                      onPressed: _openEditor,
+                      icon: const Icon(Icons.edit_outlined, size: 19)),
+                ]),
+          ),
+          _PublishedStatsPill(
+              key: ValueKey(_entry.updatedAt),
+              entryId: _entry.id,
+              entry: _entry),
         ],
       ),
     );
@@ -151,18 +168,19 @@ class _ReadContent extends StatelessWidget {
         // Rendered full-bleed at the very top when present (no spacer above).
         if (entry.hasHeaderImage)
           SliverToBoxAdapter(
-            child: EntryHeaderImage(
+            child: ReadingCover(
+                child: EntryHeaderImage(
               path: entry.headerImage!,
               ratio: entry.headerImageRatio,
               backgroundColor:
                   context.watch<PaletteState>().backgroundFor(isDark),
-            ),
+            )),
           )
         else
           // Status-bar spacer only when there is no header image, so the
           // title/content don't sit underneath the status bar.
           SliverToBoxAdapter(
-            child: SizedBox(height: topPadding + 24),
+            child: SizedBox(height: topPadding + 48),
           ),
 
         // ── Title + date + body ───────────────────────────────────────────
@@ -178,7 +196,7 @@ class _ReadContent extends StatelessWidget {
         // Bottom safe area
         SliverToBoxAdapter(
           child: SizedBox(
-            height: MediaQuery.of(context).padding.bottom + 48,
+            height: MediaQuery.of(context).padding.bottom + 116,
           ),
         ),
       ],
@@ -196,7 +214,8 @@ class _ReadContent extends StatelessWidget {
 class _PublishedStatsPill extends StatefulWidget {
   final String entryId;
   final Entry entry;
-  const _PublishedStatsPill({required this.entryId, required this.entry});
+  const _PublishedStatsPill(
+      {super.key, required this.entryId, required this.entry});
 
   @override
   State<_PublishedStatsPill> createState() => _PublishedStatsPillState();
@@ -305,37 +324,16 @@ class _PublishedStatsPillState extends State<_PublishedStatsPill> {
     if (!_loaded) return const SizedBox.shrink();
     final bottomPad = MediaQuery.of(context).padding.bottom;
 
-    // Not published — small circular glassmorphic share button
+    // Private piece: share the artwork without a public URL.
     if (_pub == null) {
       return Positioned(
         bottom: bottomPad + 28,
         right: 20,
-        child: GestureDetector(
-          onTap: () => _openShareSheet(context),
-          child: ClipOval(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.28), width: 0.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.14),
-                      blurRadius: 20,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Icon(Icons.ios_share_outlined,
-                    size: 20, color: Colors.white.withValues(alpha: 0.9)),
-              ),
-            ),
-          ),
+        child: IconButton.filled(
+          tooltip: 'Share piece',
+          onPressed: () => _openShareSheet(context),
+          icon: const Icon(Icons.ios_share_outlined, size: 20),
+          style: IconButton.styleFrom(minimumSize: const Size.square(48)),
         ),
       );
     }
@@ -348,7 +346,8 @@ class _PublishedStatsPillState extends State<_PublishedStatsPill> {
         child: ActionPill(
           hasClapped: _hasClapped,
           onClap: () => _handleClap(context),
-          onRespond: _writeBackData != null ? () => _showReplies(context) : null,
+          onRespond:
+              _writeBackData != null ? () => _showReplies(context) : null,
           onWriteBack: null,
           onShare: () => _openShareSheet(context),
         ),
@@ -391,13 +390,13 @@ class _InlineRepliesSheetState extends State<_InlineRepliesSheet> {
   }
 
   Future<void> _load() async {
-    final replies =
-        await CloudflareService.instance.getReflectionReplies(widget.reflectionId);
+    final replies = await CloudflareService.instance
+        .getReflectionReplies(widget.reflectionId);
     if (mounted) {
       setState(() {
-      _replies = replies;
-      _loading = false;
-    });
+        _replies = replies;
+        _loading = false;
+      });
     }
   }
 
@@ -535,7 +534,8 @@ class _InlineRepliesSheetState extends State<_InlineRepliesSheet> {
                                 color: AppColors.accent.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
-                                    color: AppColors.accent.withValues(alpha: 0.4))),
+                                    color: AppColors.accent
+                                        .withValues(alpha: 0.4))),
                             child: _submitting
                                 ? SizedBox(
                                     width: 12,
@@ -606,8 +606,8 @@ class _InlineRepliesSheetState extends State<_InlineRepliesSheet> {
                                       Text(r.body,
                                           style: GoogleFonts.inter(
                                               fontSize: 14,
-                                              color:
-                                                  textColor.withValues(alpha: 0.85),
+                                              color: textColor.withValues(
+                                                  alpha: 0.85),
                                               height: 1.5)),
                                     ],
                                   ),
@@ -675,9 +675,9 @@ class _InlineCommentsSheetState extends State<_InlineCommentsSheet> {
 
   Future<void> _deleteComment(String commentId) async {
     final ok = await context.read<CommunityState>().deleteComment(
-      commentId: commentId,
-      entryId: widget.entryId,
-    );
+          commentId: commentId,
+          entryId: widget.entryId,
+        );
     if (ok && mounted) {
       setState(() => _comments.removeWhere((c) => c.id == commentId));
     }
@@ -718,8 +718,9 @@ class _InlineCommentsSheetState extends State<_InlineCommentsSheet> {
     final textColor = dark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
     final divColor = dark ? AppColors.dividerDark : AppColors.dividerLight;
-    final cardBg =
-        dark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03);
+    final cardBg = dark
+        ? Colors.white.withValues(alpha: 0.05)
+        : Colors.black.withValues(alpha: 0.03);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.6,
@@ -831,7 +832,8 @@ class _InlineCommentsSheetState extends State<_InlineCommentsSheet> {
                                 color: AppColors.accent.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
-                                    color: AppColors.accent.withValues(alpha: 0.4))),
+                                    color: AppColors.accent
+                                        .withValues(alpha: 0.4))),
                             child: _submitting
                                 ? SizedBox(
                                     width: 12,
@@ -868,7 +870,8 @@ class _InlineCommentsSheetState extends State<_InlineCommentsSheet> {
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                           itemCount: _comments.length,
                           separatorBuilder: (_, __) => Divider(
-                              color: divColor.withValues(alpha: 0.5), height: 20),
+                              color: divColor.withValues(alpha: 0.5),
+                              height: 20),
                           itemBuilder: (_, i) {
                             final c = _comments[i];
                             final diff = DateTime.now().difference(c.createdAt);
@@ -880,23 +883,21 @@ class _InlineCommentsSheetState extends State<_InlineCommentsSheet> {
                                         ? '${diff.inDays}d ago'
                                         : DateFormat('MMM d')
                                             .format(c.createdAt);
-                            final canDelete = c.userId ==
-                                CloudflareService.instance.userId;
+                            final canDelete =
+                                c.userId == CloudflareService.instance.userId;
                             return GestureDetector(
                               onLongPress: canDelete
                                   ? () => showDialog<void>(
                                         context: context,
                                         builder: (ctx) => AlertDialog(
-                                          title:
-                                              const Text('Delete comment?'),
+                                          title: const Text('Delete comment?'),
                                           content: const Text(
                                               'This cannot be undone.'),
                                           actions: [
                                             TextButton(
                                                 onPressed: () =>
                                                     Navigator.pop(ctx),
-                                                child:
-                                                    const Text('Cancel')),
+                                                child: const Text('Cancel')),
                                             TextButton(
                                               onPressed: () {
                                                 Navigator.pop(ctx);
@@ -904,16 +905,14 @@ class _InlineCommentsSheetState extends State<_InlineCommentsSheet> {
                                               },
                                               child: Text('Delete',
                                                   style: TextStyle(
-                                                      color:
-                                                          AppColors.danger)),
+                                                      color: AppColors.danger)),
                                             ),
                                           ],
                                         ),
                                       )
                                   : null,
                               child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     GestureDetector(
                                       onTap: () => PublicProfileModal.show(
@@ -951,8 +950,8 @@ class _InlineCommentsSheetState extends State<_InlineCommentsSheet> {
                                           Text(c.body,
                                               style: GoogleFonts.inter(
                                                   fontSize: 14,
-                                                  color: textColor
-                                                      .withValues(alpha: 0.85),
+                                                  color: textColor.withValues(
+                                                      alpha: 0.85),
                                                   height: 1.5)),
                                         ])),
                                   ]),

@@ -23,6 +23,7 @@ import '../../providers/palette_state.dart';
 import '../../providers/community_state.dart';
 import '../../services/cloudflare_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
 import '../../theme/app_typography.dart';
 import '../editor/editor_canvas.dart';
 import '../entry_read/entry_header_image.dart' show headerHeightForRatio;
@@ -59,7 +60,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
   bool _pillVisible = true;
   Timer? _hideTimer;
   final ScrollController _scrollCtrl = ScrollController();
-  double _readProgress = 0;
+  final _readProgress = ValueNotifier<double>(0);
   bool _hasClapped = false;
   String? _viewerFontName;
   double _viewerFontScale = 1.0;
@@ -102,6 +103,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     _commentCtrl.dispose();
     _replyCtrl.dispose();
     _hideTimer?.cancel();
+    _readProgress.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -121,8 +123,9 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
       final progress =
           (_scrollCtrl.offset / _scrollCtrl.position.maxScrollExtent)
               .clamp(0.0, 1.0);
-      if ((progress - _readProgress).abs() > 0.01) {
-        setState(() => _readProgress = progress);
+      if ((progress - _readProgress.value).abs() > 0.01 ||
+          (progress == 1 && _readProgress.value != 1)) {
+        _readProgress.value = progress;
         // Remember where the reader stopped, for Continue reading.
         context
             .read<CommunityState>()
@@ -151,8 +154,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     if (mounted) {
       setState(() {
         // Blocked authors' comments and replies never appear.
-        _comments =
-            comments.where((c) => !state.isBlocked(c.userId)).toList();
+        _comments = comments.where((c) => !state.isBlocked(c.userId)).toList();
         _commentsLoading = false;
       });
     }
@@ -257,7 +259,10 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => SanctuaryShareSheet(
-          entry: _entry, published: true, isDark: dark, profileImagePath: _entry.isOwner ? profileImagePath : null),
+          entry: _entry,
+          published: true,
+          isDark: dark,
+          profileImagePath: _entry.isOwner ? profileImagePath : null),
     );
   }
 
@@ -340,8 +345,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                     itemBuilder: (_, i) {
                       final key = AppTypography.curatedReadingFonts[i];
                       final selected = key == font;
-                      final name =
-                          AppTypography.fontDisplayNames[key] ?? key;
+                      final name = AppTypography.fontDisplayNames[key] ?? key;
                       return GestureDetector(
                         onTap: () {
                           setSheetState(() => font = key);
@@ -351,9 +355,8 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 8),
                           decoration: BoxDecoration(
-                            color: selected
-                                ? AppColors.ink
-                                : Colors.transparent,
+                            color:
+                                selected ? AppColors.ink : Colors.transparent,
                             borderRadius: BorderRadius.circular(99),
                             border: Border.all(
                               color: selected
@@ -522,8 +525,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
             // Delete (owner only)
             if (_entry.isOwner)
               ListTile(
-                leading:
-                    Icon(Icons.delete_outline, color: AppColors.danger),
+                leading: Icon(Icons.delete_outline, color: AppColors.danger),
                 title: Text('Unpublish',
                     style: TextStyle(color: AppColors.danger)),
                 onTap: () async {
@@ -558,13 +560,11 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
               ),
               ListTile(
                 leading: Icon(Icons.block_rounded, color: mutedColor),
-                title: Text('Block ${ _entry.authorLabel}',
+                title: Text('Block ${_entry.authorLabel}',
                     style: TextStyle(color: textColor)),
                 onTap: () async {
                   Navigator.pop(sheetCtx);
-                  await ctx
-                      .read<CommunityState>()
-                      .blockUser(_entry.userId);
+                  await ctx.read<CommunityState>().blockUser(_entry.userId);
                   if (ctx.mounted) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
                       SnackBar(
@@ -615,24 +615,13 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
 
     return GestureDetector(
       onHorizontalDragEnd: (d) {
-        // Right swipe to go back — no visible back button in this view
+        // Right swipe also returns to the previous page.
         if ((d.primaryVelocity ?? 0) > 300) Navigator.of(context).pop();
       },
       child: Scaffold(
         backgroundColor: bg,
         body: Stack(
           children: [
-            // ── Reading progress bar ──────────────────────────────────────
-            Positioned(
-              top: 0,
-              left: 0,
-              child: Container(
-                height: 2.5,
-                width: MediaQuery.of(context).size.width * _readProgress,
-                color: AppColors.accent.withValues(alpha: 0.7),
-              ),
-            ),
-
             // ── Main content (header image lives INSIDE the scroll) ───────────
             SingleChildScrollView(
               controller: _scrollCtrl,
@@ -641,7 +630,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                 children: [
                   // ── Header image — full-bleed at top of scroll ──────────────
                   if (hasHeaderImage)
-                    Builder(builder: (_) {
+                    ReadingCover(child: Builder(builder: (_) {
                       final file = File(_entry.headerImage!);
                       if (!file.existsSync()) {
                         return SizedBox(height: topPad + 64);
@@ -694,7 +683,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                           ),
                         ],
                       );
-                    })
+                    }))
                   else
                     // Status-bar spacer when there is no header image
                     SizedBox(height: topPad + 60),
@@ -906,12 +895,35 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                       onSubmit: _submitReply,
                     ),
 
-                  SizedBox(height: bottomPad + 80),
+                  SizedBox(height: bottomPad + 124),
                 ],
               ),
             ),
 
-            // ── Glassmorphic nav row — top-right only (swipe right to go back) ──
+            Positioned(
+              top: topPad,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                  child: ValueListenableBuilder<double>(
+                valueListenable: _readProgress,
+                builder: (_, value, __) => LinearProgressIndicator(
+                  value: value,
+                  minHeight: 2,
+                  color: AppColors.ink,
+                  backgroundColor: Colors.transparent,
+                ),
+              )),
+            ),
+            Positioned(
+              top: topPad + 6,
+              left: 14,
+              child: IconButton.filled(
+                tooltip: 'Back',
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back_rounded, size: 20),
+              ),
+            ),
             Positioned(
               top: topPad + 8,
               right: 14,
@@ -947,7 +959,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
               child: AnimatedOpacity(
                 opacity: _pillVisible ? 1.0 : 0.0,
                 duration: const Duration(milliseconds: 400),
-                curve: Curves.easeOut,
+                curve: const SpringCurve(),
                 child: IgnorePointer(
                   ignoring: !_pillVisible,
                   child: Center(
@@ -1208,8 +1220,9 @@ class _CommentsSection extends StatelessWidget {
                             height: 16,
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(4),
-                              color:
-                                  isAnon ? AppColors.accent : Colors.transparent,
+                              color: isAnon
+                                  ? AppColors.accent
+                                  : Colors.transparent,
                               border: Border.all(
                                 color: isAnon
                                     ? AppColors.accent
@@ -1458,7 +1471,6 @@ class _CommentCard extends StatelessWidget {
   }
 }
 
-
 // ── Reflections feed section (write backs on an entry) ───────────────────────
 
 class _ReflectionsFeedSection extends StatelessWidget {
@@ -1625,7 +1637,8 @@ class _ReflectionsFeedSection extends StatelessWidget {
                                   Text('$readMins min',
                                       style: GoogleFonts.inter(
                                           fontSize: 11,
-                                          color: mutedColor.withValues(alpha: 0.7))),
+                                          color: mutedColor.withValues(
+                                              alpha: 0.7))),
                                   const Spacer(),
                                   Icon(Icons.favorite_border_rounded,
                                       size: 13,
@@ -1634,7 +1647,8 @@ class _ReflectionsFeedSection extends StatelessWidget {
                                   Text('$clapCount',
                                       style: GoogleFonts.inter(
                                           fontSize: 11,
-                                          color: mutedColor.withValues(alpha: 0.7))),
+                                          color: mutedColor.withValues(
+                                              alpha: 0.7))),
                                   const SizedBox(width: 10),
                                   Icon(Icons.chat_bubble_outline_rounded,
                                       size: 12,
@@ -1643,7 +1657,8 @@ class _ReflectionsFeedSection extends StatelessWidget {
                                   Text('$replyCount',
                                       style: GoogleFonts.inter(
                                           fontSize: 11,
-                                          color: mutedColor.withValues(alpha: 0.7))),
+                                          color: mutedColor.withValues(
+                                              alpha: 0.7))),
                                 ]),
                                 if ((r['inspiration_id'] as String?)
                                         ?.isNotEmpty ==
@@ -1676,7 +1691,6 @@ class _ReflectionsFeedSection extends StatelessWidget {
     );
   }
 }
-
 
 // ─────────────────────────────────────────────────────────────────────────────
 // COMMUNITY RESPOND SECTION
@@ -1789,8 +1803,8 @@ class _CommunityRespondSection extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: AppColors.accent.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(18),
-                      border:
-                          Border.all(color: AppColors.accent.withValues(alpha: 0.4)),
+                      border: Border.all(
+                          color: AppColors.accent.withValues(alpha: 0.4)),
                     ),
                     child: submitting
                         ? SizedBox(

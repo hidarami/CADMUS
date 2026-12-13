@@ -5,6 +5,9 @@ import 'dart:ui' as ui;
 import 'package:cadmus/models/entry.dart';
 import 'package:cadmus/models/published_entry.dart';
 import 'package:cadmus/providers/app_state.dart';
+import 'package:cadmus/providers/editor_state.dart';
+import 'package:cadmus/screens/editor/editor_screen.dart';
+import 'package:cadmus/screens/entry_read/entry_read_screen.dart';
 import 'package:cadmus/providers/palette_state.dart';
 import 'package:cadmus/screens/community/community_panel.dart';
 import 'package:cadmus/screens/settings/settings_screen.dart';
@@ -12,6 +15,7 @@ import 'package:cadmus/providers/community_state.dart';
 import 'package:cadmus/screens/community/profile_screen.dart';
 import 'package:cadmus/screens/community/read_panel.dart';
 import 'package:cadmus/theme/app_colors.dart';
+import 'package:cadmus/screens/splash_screen.dart';
 import 'package:cadmus/widgets/share/share_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -25,6 +29,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _Appearance extends AppState {
   @override
   bool get isDarkMode => AppColors.dark;
+  @override
+  bool get isSanctuaryEnabled => true;
 }
 
 class _Community extends CommunityState {
@@ -59,7 +65,13 @@ void _offlineFonts(WidgetTester tester) {
   final root = Platform.environment['FLUTTER_ROOT']!;
   final dir = '$root/bin/cache/artifacts/material_fonts';
   final assets = <String, List<Map<String, String>>>{
-    for (final family in ['CrimsonPro', 'Inter'])
+    for (final family in [
+      'CrimsonPro',
+      'Inter',
+      'SourceSerif4',
+      'DMSans',
+      'JetBrainsMono'
+    ])
       for (final weight in [
         'Regular',
         'Italic',
@@ -152,6 +164,7 @@ void main() {
         await tester.pumpWidget(MultiProvider(
             providers: [
               ChangeNotifierProvider<CommunityState>.value(value: state),
+              ChangeNotifierProvider<EditorState>(create: (_) => EditorState()),
               ChangeNotifierProvider<AppState>(create: (_) => _Appearance()),
               ChangeNotifierProvider<PaletteState>(
                   create: (_) => PaletteState()),
@@ -182,6 +195,15 @@ void main() {
       expect(tester.getBottomLeft(find.text('River')).dy,
           lessThan(tester.getTopLeft(find.text('For you')).dy - 48));
       await _preview(tester, 'read-$mode');
+      expect(find.text('Publish'), findsNothing);
+      final scroll =
+          tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      scroll.jumpTo(100);
+      await tester.pumpAndSettle();
+      await _preview(tester, 'wave-$mode');
+      expect(scroll.pixels, closeTo(100, .1));
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('All topics'));
       await tester.pumpAndSettle();
       await tester
@@ -205,6 +227,7 @@ void main() {
       }
       await show(SanctuaryShareSheet(entry: state.piece, isDark: dark));
       expect(find.text('Copy link'), findsNothing);
+      expect(find.text('Share to Stories'), findsNothing);
       await show(PublishSheet(
           entries: [Entry(title: 'A postcard', content: 'On the train')],
           onPublish: (_, __, ___, ____) =>
@@ -220,8 +243,33 @@ void main() {
       await tester.tap(find.text('Choose another piece'));
       await tester.pumpAndSettle();
       expect(find.text('Publish'), findsNothing);
+      final draft = Entry(
+          title: 'From the editor',
+          content: 'Keep this private until confirmed.');
+      await show(PublishSheet(
+          entries: [draft],
+          initialEntry: draft,
+          onPublish: (_, __, ___, ____) =>
+              fail('Opening the review must not publish.')));
+      expect(find.text('Publish'), findsOneWidget);
+      expect(find.text('Choose another piece'), findsNothing);
+      await show(EntryReadScreen(entry: draft));
+      expect(find.byTooltip('Edit piece'), findsOneWidget);
+      await _preview(tester, 'reader-$mode');
+      await show(EditorScreen(entry: draft));
+      expect(find.text('Publish'), findsOneWidget);
+      await _preview(tester, 'editor-$mode');
       await show(AuthSheet(onSuccess: () {}));
       await _preview(tester, 'auth-$mode');
+      await show(Center(
+          child: SizedBox.square(
+              dimension: 160,
+              child: CustomPaint(
+                  painter: CadmusMarkPainter(
+                      progress: 1,
+                      color: AppColors.ink,
+                      paper: AppColors.paper)))));
+      await _preview(tester, 'mark-$mode');
       await show(const SettingsScreen());
       expect(find.text('Dark mode'), findsOneWidget);
       await _preview(tester, 'settings-$mode');

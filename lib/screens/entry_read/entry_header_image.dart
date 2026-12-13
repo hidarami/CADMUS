@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../theme/app_colors.dart';
 
 /// Returns the display height for a full-width header image given the
 /// stored crop ratio string. Shared by every viewer so the chosen crop
@@ -93,11 +94,11 @@ class EntryHeaderImage extends StatelessWidget {
     return Container(
       width: double.infinity,
       height: height,
-      color: const Color(0xFFEDEDED),
-      child: const Icon(
+      color: AppColors.ink.withValues(alpha: .06),
+      child: Icon(
         Icons.image_outlined,
         size: 48,
-        color: Color(0xFFBDBDBD),
+        color: AppColors.ink.withValues(alpha: .5),
       ),
     );
   }

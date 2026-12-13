@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../models/entry.dart';
 import '../../providers/app_state.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
 import '../../theme/app_typography.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -94,6 +95,7 @@ class _EditorTitleFieldState extends State<EditorTitleField> {
             style: AppTypography.entryDate(mutedColor),
           ),
         ),
+        const PageRule(),
       ],
     );
   }

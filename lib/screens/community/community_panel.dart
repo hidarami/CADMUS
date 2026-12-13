@@ -25,12 +25,16 @@ import '../../theme/motion.dart';
 
 class PublishSheet extends StatefulWidget {
   final List<Entry> entries;
+  final Entry? initialEntry;
   final void Function(
           Entry entry, bool isAnon, String? displayName, String? category)
       onPublish;
 
   const PublishSheet(
-      {super.key, required this.entries, required this.onPublish});
+      {super.key,
+      required this.entries,
+      required this.onPublish,
+      this.initialEntry});
 
   @override
   State<PublishSheet> createState() => PublishSheetState();
@@ -90,8 +94,25 @@ class PublishSheetState extends State<PublishSheet> {
   @override
   void initState() {
     super.initState();
+    _selected = widget.initialEntry;
+    if (_selected != null) {
+      _suggestedCategory = _suggestCategory(_selected!);
+      _selectedCategory = _suggestedCategory;
+    }
     _nameCtrl = TextEditingController();
     _loadDisplayName();
+  }
+
+  @override
+  void didUpdateWidget(covariant PublishSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialEntry != widget.initialEntry) {
+      _selected = widget.initialEntry;
+      _suggestedCategory =
+          _selected == null ? null : _suggestCategory(_selected!);
+      _selectedCategory = _suggestedCategory;
+      _isAnon = false;
+    }
   }
 
   Future<void> _loadDisplayName() async {
@@ -217,17 +238,18 @@ class PublishSheetState extends State<PublishSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            TextButton.icon(
-                              onPressed: _loading
-                                  ? null
-                                  : () {
-                                      FocusScope.of(context).unfocus();
-                                      setState(() => _selected = null);
-                                    },
-                              icon: const Icon(Icons.arrow_back_rounded,
-                                  size: 18),
-                              label: const Text('Choose another piece'),
-                            ),
+                            if (widget.initialEntry == null)
+                              TextButton.icon(
+                                onPressed: _loading
+                                    ? null
+                                    : () {
+                                        FocusScope.of(context).unfocus();
+                                        setState(() => _selected = null);
+                                      },
+                                icon: const Icon(Icons.arrow_back_rounded,
+                                    size: 18),
+                                label: const Text('Choose another piece'),
+                              ),
                             Text(_selected!.displayTitle,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,

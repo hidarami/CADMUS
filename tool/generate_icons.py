@@ -3,9 +3,8 @@
 Run from the repo root:  python3 tool/generate_icons.py
 Needs Pillow:            pip install pillow
 
-The icon is a calligraphic C with a ball terminal: thick on the left, thin
-where the letter opens. Pure black on pure white, like the app. The same shape is drawn by the splash
-screen.
+The calligraphic C ends in a split pen nib. Adaptive foregrounds fit
+inside Android's safe area.
 """
 import os, re, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -29,8 +28,8 @@ save(draw_c(1024, bg=None, color=WHITE), p('assets/icon/app_icon_monochrome.png'
 for d, legacy in (('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)):
     save(draw_c(legacy, bg=PAPER, rounded=0.22), p(f'android/app/src/main/res/mipmap-{d}/ic_launcher.png'))
 for d, fg in (('mdpi', 108), ('hdpi', 162), ('xhdpi', 216), ('xxhdpi', 324), ('xxxhdpi', 432)):
-    save(draw_c(fg, bg=None), p(f'android/app/src/main/res/drawable-{d}/ic_launcher_foreground.png'))
-    save(draw_c(fg, bg=None, color=WHITE), p(f'android/app/src/main/res/drawable-{d}/ic_launcher_monochrome.png'))
+    save(draw_c(fg, scale=.86, bg=None), p(f'android/app/src/main/res/drawable-{d}/ic_launcher_foreground.png'))
+    save(draw_c(fg, scale=.86, bg=None, color=WHITE), p(f'android/app/src/main/res/drawable-{d}/ic_launcher_monochrome.png'))
 
 # iOS: opaque squares (the system rounds them)
 ios = p('ios/Runner/Assets.xcassets/AppIcon.appiconset')

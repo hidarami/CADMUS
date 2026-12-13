@@ -59,8 +59,9 @@ class CloudflareService implements BackendService {
 
   static bool _isConfiguredUrl(String url) => url.isNotEmpty;
 
-  String get _base =>
-      _apiUrl.endsWith('/') ? _apiUrl.substring(0, _apiUrl.length - 1) : _apiUrl;
+  String get _base => _apiUrl.endsWith('/')
+      ? _apiUrl.substring(0, _apiUrl.length - 1)
+      : _apiUrl;
 
   @override
   bool get isConfigured => _isConfiguredUrl(_apiUrl);
@@ -80,7 +81,7 @@ class CloudflareService implements BackendService {
         'Content-Type': 'application/json',
         // Descriptive UA: helps the Worker distinguish API clients behind
         // Cloudflare bot filtering on workers.dev subdomains.
-        'User-Agent': 'Cadmus/2.0.0',
+        'User-Agent': 'Cadmus/2.0.1',
         if (auth && _token != null) 'Authorization': 'Bearer $_token',
       };
 
@@ -97,18 +98,25 @@ class CloudflareService implements BackendService {
         case 'GET':
           res = await http.get(uri, headers: headers).timeout(_timeout);
         case 'POST':
-          res = await http.post(uri, headers: headers, body: jsonEncode(body)).timeout(_timeout);
+          res = await http
+              .post(uri, headers: headers, body: jsonEncode(body))
+              .timeout(_timeout);
         case 'PUT':
-          res = await http.put(uri, headers: headers, body: jsonEncode(body)).timeout(_timeout);
+          res = await http
+              .put(uri, headers: headers, body: jsonEncode(body))
+              .timeout(_timeout);
         case 'PATCH':
-          res = await http.patch(uri, headers: headers, body: jsonEncode(body)).timeout(_timeout);
+          res = await http
+              .patch(uri, headers: headers, body: jsonEncode(body))
+              .timeout(_timeout);
         case 'DELETE':
           res = await http.delete(uri, headers: headers).timeout(_timeout);
       }
       if (res.statusCode >= 200 && res.statusCode < 300) {
         return res.body.isEmpty ? null : jsonDecode(res.body);
       }
-      debugPrint('[Cloudflare] $method $path -> ${res.statusCode}: ${res.body}');
+      debugPrint(
+          '[Cloudflare] $method $path -> ${res.statusCode}: ${res.body}');
       return null;
     } on TimeoutException {
       debugPrint('[Cloudflare] $method $path timed out');
@@ -123,7 +131,8 @@ class CloudflareService implements BackendService {
 
   /// Like [_send] but returns the raw response so auth flows can surface the
   /// server's error message to the user.
-  Future<http.Response?> _sendRaw(String method, String path, Object? body) async {
+  Future<http.Response?> _sendRaw(
+      String method, String path, Object? body) async {
     if (!isConfigured) return null;
     try {
       final uri = Uri.parse('$_base$path');
@@ -131,7 +140,9 @@ class CloudflareService implements BackendService {
       late http.Response res;
       switch (method) {
         case 'POST':
-          res = await http.post(uri, headers: headers, body: jsonEncode(body)).timeout(_timeout);
+          res = await http
+              .post(uri, headers: headers, body: jsonEncode(body))
+              .timeout(_timeout);
         default:
           res = await http.get(uri, headers: headers).timeout(_timeout);
       }
@@ -158,7 +169,9 @@ class CloudflareService implements BackendService {
   }
 
   Future<String?> _authError(http.Response? res) async {
-    if (res == null) return 'Could not reach the server. Check your connection.';
+    if (res == null) {
+      return 'Could not reach the server. Check your connection.';
+    }
     if (res.statusCode >= 200 && res.statusCode < 300) {
       try {
         await _storeSession(jsonDecode(res.body) as Map<String, dynamic>);
@@ -187,15 +200,15 @@ class CloudflareService implements BackendService {
 
   @override
   Future<String?> signInWithEmail(String email, String password) async {
-    final res = await _sendRaw('POST', '/auth/signin',
-        {'email': email.trim(), 'password': password});
+    final res = await _sendRaw(
+        'POST', '/auth/signin', {'email': email.trim(), 'password': password});
     return _authError(res);
   }
 
   @override
   Future<String?> signUpWithEmail(String email, String password) async {
-    final res = await _sendRaw('POST', '/auth/signup',
-        {'email': email.trim(), 'password': password});
+    final res = await _sendRaw(
+        'POST', '/auth/signup', {'email': email.trim(), 'password': password});
     return _authError(res);
   }
 
@@ -204,10 +217,11 @@ class CloudflareService implements BackendService {
   @override
   Future<String?> signInWithGoogle() async {
     try {
-      final googleSignIn = GoogleSignIn(
-        serverClientId:
-            _googleWebClientId.isNotEmpty ? _googleWebClientId : null,
-      );
+      final clientId = _googleWebClientId.trim();
+      if (clientId.isEmpty) {
+        return 'Google sign-in needs the web client ID in this build. You can still use email.';
+      }
+      final googleSignIn = GoogleSignIn(serverClientId: clientId);
       final googleUser = await googleSignIn.signIn();
       if (googleUser == null) return 'Sign-in cancelled.';
 
@@ -222,11 +236,10 @@ class CloudflareService implements BackendService {
       // Google Play Services error code 10 = DEVELOPER_ERROR: the Android
       // OAuth client in Google Cloud Console is missing or has the wrong
       // SHA-1 fingerprint for this build's signing certificate.
-      if (e.message?.contains('10') == true ||
+      if (RegExp(r'\b10\b').hasMatch(e.message ?? '') ||
           e.message?.contains('DEVELOPER_ERROR') == true) {
-        return 'Google sign-in is not configured for this build yet. '
-            'Make sure the Android OAuth client in Google Cloud Console '
-            'matches this app\'s package name and signing certificate (SHA-1).';
+        return 'Google did not recognize this Android app (error 10). '
+            'Check the package and signing certificate in Google Auth Platform.';
       }
       return e.message ?? 'Google sign-in failed.';
     } catch (e) {
@@ -300,8 +313,7 @@ class CloudflareService implements BackendService {
   @override
   Future<List<Map<String, dynamic>>> fetchEntries(String storyId) async {
     if (!isAuthenticated) return [];
-    final rows =
-        _asMapList(await _send('GET', '/entries?storyId=$storyId'));
+    final rows = _asMapList(await _send('GET', '/entries?storyId=$storyId'));
     for (final row in rows) {
       row['blocksJson'] ??= row['blocks_json'];
     }
@@ -413,8 +425,8 @@ class CloudflareService implements BackendService {
 
   @override
   Future<List<CommunityComment>> getCommunityComments(String entryId) async {
-    final rows =
-        _asMapList(await _send('GET', '/published/$entryId/comments', auth: false));
+    final rows = _asMapList(
+        await _send('GET', '/published/$entryId/comments', auth: false));
     return rows.map(CommunityComment.fromMap).toList();
   }
 
@@ -459,8 +471,7 @@ class CloudflareService implements BackendService {
 
   /// The public landing-page URL for a published piece
   /// (`https://<worker-domain>/p/<id>`). Empty when no backend is configured.
-  String pieceUrl(String entryId) =>
-      isConfigured ? '$_base/p/$entryId' : '';
+  String pieceUrl(String entryId) => isConfigured ? '$_base/p/$entryId' : '';
 
   // ── Moderation ──────────────────────────────────────────────────────────
 
@@ -540,12 +551,13 @@ class CloudflareService implements BackendService {
               headers: {
                 'Authorization': 'Bearer $_token',
                 'Content-Type': 'image/png',
-                'User-Agent': 'Cadmus/2.0.0',
+                'User-Agent': 'Cadmus/2.0.1',
               },
               body: bytes)
           .timeout(const Duration(seconds: 30));
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        debugPrint('[Cloudflare] upload $path -> ${res.statusCode}: ${res.body}');
+        debugPrint(
+            '[Cloudflare] upload $path -> ${res.statusCode}: ${res.body}');
         return null;
       }
       final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -579,7 +591,8 @@ class CloudflareService implements BackendService {
 
   // ── Write-backs / reflections ─────────────────────────────────────────────
 
-  Future<bool> _submitWriteBack(String method, String path, Map<String, dynamic> map) async {
+  Future<bool> _submitWriteBack(
+      String method, String path, Map<String, dynamic> map) async {
     if (!isAuthenticated) return false;
     final res = await _send(method, path, body: map);
     return res != null;
@@ -617,8 +630,9 @@ class CloudflareService implements BackendService {
   @override
   Future<List<Map<String, dynamic>>> getReflectionsForEntry(
       String originEntryId) async {
-    return _asMapList(
-        await _send('GET', '/writebacks?originEntryId=$originEntryId', auth: false));
+    return _asMapList(await _send(
+        'GET', '/writebacks?originEntryId=$originEntryId',
+        auth: false));
   }
 
   @override
@@ -677,7 +691,8 @@ class CloudflareService implements BackendService {
     String? profileImageUrl,
   }) async {
     if (!isAuthenticated) return false;
-    final res = await _send('POST', '/reflections/$reflectionId/replies', body: {
+    final res =
+        await _send('POST', '/reflections/$reflectionId/replies', body: {
       'body': body,
       'is_anonymous': isAnonymous,
       'display_name': isAnonymous ? null : displayName,

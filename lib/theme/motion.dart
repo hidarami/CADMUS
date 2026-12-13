@@ -29,7 +29,8 @@ class Motion {
   Motion._();
 
   /// A critically damped spring (damping ratio 1: zero bounce).
-  static SpringDescription critical({double stiffness = 170, double mass = 1}) =>
+  static SpringDescription critical(
+          {double stiffness = 170, double mass = 1}) =>
       SpringDescription.withDampingRatio(
         mass: mass,
         stiffness: stiffness,
@@ -62,7 +63,8 @@ class SpringCurve extends Curve {
 
   @override
   double transformInternal(double t) {
-    final sim = SpringSimulation(Motion.critical(stiffness: stiffness), 0, 1, 0);
+    final sim =
+        SpringSimulation(Motion.critical(stiffness: stiffness), 0, 1, 0);
     final end = sim.x(seconds);
     if (end <= 0) return t;
     return sim.x(t * seconds) / end;
@@ -74,7 +76,8 @@ extension SpringAnimate on AnimationController {
   /// spring, carrying over the current velocity so direction changes stay
   /// smooth.
   TickerFuture springTo(double target, {SpringDescription? spring}) =>
-      animateWith(SpringSimulation(spring ?? Motion.glide, value, target, velocity));
+      animateWith(
+          SpringSimulation(spring ?? Motion.glide, value, target, velocity));
 }
 
 // ── Shapes and shadows ───────────────────────────────────────────────────────
@@ -249,21 +252,33 @@ class _PressableState extends State<Pressable>
 /// one smooth swoop across the bottom (the "learn up" reference shape).
 /// Reserve the last 48 logical pixels for this wave.
 class SCurveHeaderClipper extends CustomClipper<Path> {
-  const SCurveHeaderClipper();
+  const SCurveHeaderClipper({this.progress = 0});
+  final double progress;
 
   @override
   Path getClip(Size size) {
     final w = size.width;
     final h = size.height;
+    final t = progress.clamp(0.0, 1.0);
+    final crest = math.sin(math.pi * t);
+    final rise = math.min(76.0, h * .24) * crest;
+    final phase = math.sin(t * 2 * math.pi);
     return Path()
       ..lineTo(w, 0)
-      ..lineTo(w, h - 30)
-      ..cubicTo(w * 0.68, h + 42, w * 0.34, h - 88, 0, h - 10)
+      ..lineTo(w, h - 30 - rise * (.52 - .32 * phase))
+      ..cubicTo(
+          w * (.68 + .18 * phase),
+          h + 42 - rise * (.62 + phase),
+          w * (.34 + .20 * phase),
+          h - 88 - rise * (1.15 - phase),
+          0,
+          h - 10 - rise * (.85 + .3 * phase))
       ..close();
   }
 
   @override
-  bool shouldReclip(SCurveHeaderClipper oldClipper) => false;
+  bool shouldReclip(SCurveHeaderClipper oldClipper) =>
+      progress != oldClipper.progress;
 }
 
 // ── Liquid reveal (big navigation moments) ───────────────────────────────────
@@ -378,6 +393,7 @@ class _LiquidReveal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
     final size = MediaQuery.sizeOf(context);
     final far = [
       (origin - Offset.zero).distance,
@@ -443,4 +459,50 @@ class ProfileArchClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(ProfileArchClipper oldClipper) => false;
+}
+
+/// Moves a cached cover more slowly than the text scrolling over it.
+class ReadingCover extends StatelessWidget {
+  const ReadingCover({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position == null || MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: position,
+        child: RepaintBoundary(child: child),
+        builder: (_, cover) => Transform.translate(
+          offset: Offset(
+              0,
+              position.hasPixels
+                  ? (position.pixels * .27).clamp(0.0, 88.0)
+                  : 0),
+          child: cover,
+        ),
+      ),
+    );
+  }
+}
+
+class PageRule extends StatelessWidget {
+  const PageRule({super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 620),
+          curve: const SpringCurve(),
+          builder: (_, t, __) =>
+              Container(width: 42 * t, height: 2, color: AppColors.ink),
+        ),
+      );
 }

@@ -19,7 +19,7 @@ pick, no form to choose, no title to give.
 2. **The text decides the form.** Poems keep their line breaks, essays get
    room. The writer is never asked what kind of writing it is.
 3. **Optional means out of the way.** Title, cover image, collection and
-   publishing exist, but never block saving, and sit behind one overflow menu.
+   publishing never block saving. Publish opens a review of the current piece.
 4. **Private by default, public by invitation.** The Read tab appears only
    when the writer asks for it (Menu → Read and share, or Settings).
 5. **No pressure.** No streaks, goals, timers or nags. Nothing reads the
@@ -79,9 +79,8 @@ pick, no form to choose, no title to give.
   important navigation (the menu, a new piece), not every touch.
 - The bottom bar (`LiquidNavBar`) has a scoop in its top edge and a circle that
   glides between tabs, stretching a little with speed.
-- One signature moment at launch: the splash (a letter is drawn, becomes a C,
-  then the wordmark settles in). Tap to skip. Reduced motion shortens it.
-- Elsewhere, short transform and opacity transitions only.
+- The C draws itself from the upper terminal to the split pen nib. The letters settle in sequence. Tap to skip. Reduced motion shows the finished mark.
+- Read uses a moving wave as the header scrolls away. Covers move more slowly than the page. Both effects stop with reduced motion.
 - No live blur or shaders on scrolling lists. Wrap animated areas in
   `RepaintBoundary`. Hold 60 fps on a mid-range Android phone.
 

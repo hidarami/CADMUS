@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/labels.dart';
+import '../community/community_panel.dart';
 import '../../models/editor_block.dart';
 import '../../models/entry.dart';
 import '../../models/entry_version.dart';
@@ -115,6 +117,65 @@ class _EditorScreenState extends State<EditorScreen> {
     if (mounted && pub != null) setState(() => _isPublished = true);
   }
 
+  Future<void> _reviewPublication() async {
+    if (_updatingSanctuary || _isPublished || _isReflectionEntry) return;
+    if (_titleController.text.trim().isEmpty &&
+        _blocks.every((b) => b is TextBlock && b.text.trim().isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Write something before publishing.')));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _updatingSanctuary = true);
+    try {
+      await _performSave();
+      if (!mounted) return;
+      if (!CloudflareService.instance.isAuthenticated) {
+        final signedIn = await showModalBottomSheet<bool>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (sheet) =>
+              AuthSheet(onSuccess: () => Navigator.pop(sheet, true)),
+        );
+        if (!mounted || signedIn != true) return;
+        await context.read<CommunityState>().loadProfile();
+      }
+      if (!mounted || _isPublished) return;
+      final community = context.read<CommunityState>();
+      final review = await showModalBottomSheet<
+          ({bool anonymous, String? name, String? topic})>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheet) => PublishSheet(
+            entries: [_entry],
+            initialEntry: _entry,
+            onPublish: (_, anonymous, name, category) => Navigator.pop(
+                sheet, (anonymous: anonymous, name: name, topic: category))),
+      );
+      if (!mounted || review == null) return;
+      final ok = await community.publishEntry(
+          entry: _entry,
+          isAnonymous: review.anonymous,
+          displayName: review.name,
+          category: review.topic);
+      if (!mounted) return;
+      if (ok) setState(() => _isPublished = true);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ok
+              ? 'Published to Read.'
+              : 'Could not publish. Your draft is saved.')));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not publish. Please try again.')));
+      }
+    } finally {
+      if (mounted) setState(() => _updatingSanctuary = false);
+    }
+  }
+
   Future<void> _updateSanctuary() async {
     if (_updatingSanctuary) return;
     setState(() => _updatingSanctuary = true);
@@ -136,7 +197,9 @@ class _EditorScreenState extends State<EditorScreen> {
           context.read<CommunityState>().loadFeed(refresh: true);
         }
       }
-    } catch (e) { debugPrint('[editor_screen] $e'); }
+    } catch (e) {
+      debugPrint('[editor_screen] $e');
+    }
     if (mounted) setState(() => _updatingSanctuary = false);
   }
 
@@ -149,8 +212,7 @@ class _EditorScreenState extends State<EditorScreen> {
     // Check if entry is empty (no title and no content)
     final isEmpty = _titleController.text.trim().isEmpty &&
         (_blocks.isEmpty ||
-            _blocks.every(
-                (b) => b is TextBlock && b.text.trim().isEmpty));
+            _blocks.every((b) => b is TextBlock && b.text.trim().isEmpty));
 
     // Reflection: ask to publish/keep-private/discard, or silently sync if
     // the user already chose Private up front (no need to ask again).
@@ -168,8 +230,8 @@ class _EditorScreenState extends State<EditorScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, 'discard'),
-                child: Text('Discard',
-                    style: TextStyle(color: AppColors.danger)),
+                child:
+                    Text('Discard', style: TextStyle(color: AppColors.danger)),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, 'private'),
@@ -177,8 +239,8 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, 'publish'),
-                child: Text('Publish',
-                    style: TextStyle(color: AppColors.accent)),
+                child:
+                    Text('Publish', style: TextStyle(color: AppColors.accent)),
               ),
             ],
           ),
@@ -190,7 +252,9 @@ class _EditorScreenState extends State<EditorScreen> {
         } else if (choice == 'discard') {
           try {
             await context.read<AppState>().deleteEntry(_entry.id);
-          } catch (e) { debugPrint('[editor_screen] $e'); }
+          } catch (e) {
+            debugPrint('[editor_screen] $e');
+          }
           editorState.reset();
           if (mounted) Navigator.of(context).pop(null);
           return;
@@ -306,7 +370,9 @@ class _EditorScreenState extends State<EditorScreen> {
     // Flush pending autosave so blocksJson is current before export
     try {
       await _performSave();
-    } catch (e) { debugPrint('[editor_screen] $e'); }
+    } catch (e) {
+      debugPrint('[editor_screen] $e');
+    }
     if (!mounted) return;
     final dark = context.read<AppState>().isDarkMode;
     await ExportSheet.show(context, _entry, dark);
@@ -372,7 +438,9 @@ class _EditorScreenState extends State<EditorScreen> {
       final orig = await CloudflareService.instance
           .getPublishedEntry(headerBlock.originEntryId);
       originCategory = orig?.category;
-    } catch (e) { debugPrint('[editor_screen] $e'); }
+    } catch (e) {
+      debugPrint('[editor_screen] $e');
+    }
 
     final map = <String, dynamic>{
       'id': _entry.id,
@@ -413,7 +481,8 @@ class _EditorScreenState extends State<EditorScreen> {
       communityState.loadFeed(refresh: true);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to publish. Check your connection.')),
+        const SnackBar(
+            content: Text('Failed to publish. Check your connection.')),
       );
     }
   }
@@ -450,6 +519,11 @@ class _EditorScreenState extends State<EditorScreen> {
                     _performSave();
                   },
                   onImageExport: _exportAsImage,
+                  onPublish: appState.isSanctuaryEnabled &&
+                          !_isReflectionEntry &&
+                          !_isPublished
+                      ? _reviewPublication
+                      : null,
                   isPublished: _isPublished,
                   updatingSanctuary: _updatingSanctuary,
                   onUpdateSanctuary: _updateSanctuary,
@@ -461,7 +535,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 // Scrollable content
                 Expanded(
                   child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
+                    physics: const ClampingScrollPhysics(),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -553,6 +627,8 @@ class _SaveStatus extends StatelessWidget {
         : '$words ${words == 1 ? 'word' : 'words'}  ·  Saved';
     return Text(
       label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: GoogleFonts.inter(
         fontSize: 12,
         color: color.withValues(alpha: 0.7),
@@ -574,6 +650,7 @@ class _EditorBar extends StatelessWidget {
   final VoidCallback onHistory;
   final ValueChanged<Entry> onEntryChanged;
   final VoidCallback? onImageExport;
+  final VoidCallback? onPublish;
   final bool isPublished;
   final bool updatingSanctuary;
   final VoidCallback? onUpdateSanctuary;
@@ -587,6 +664,7 @@ class _EditorBar extends StatelessWidget {
     required this.onHistory,
     required this.onEntryChanged,
     this.onImageExport,
+    this.onPublish,
     this.isPublished = false,
     this.updatingSanctuary = false,
     this.onUpdateSanctuary,
@@ -607,7 +685,19 @@ class _EditorBar extends StatelessWidget {
             icon: Icon(Icons.chevron_left_rounded, size: 28, color: mutedColor),
             onPressed: onBack,
           ),
-          Expanded(child: Center(child: _SaveStatus(color: mutedColor))),
+          Expanded(
+              child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _SaveStatus(color: mutedColor))),
+          if (onPublish != null)
+            TextButton(
+              onPressed: updatingSanctuary ? null : onPublish,
+              child: Text(Labels.actionPublish,
+                  style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink)),
+            ),
           // Version history
           IconButton(
             icon: Icon(Icons.history_rounded, size: 20, color: mutedColor),
@@ -625,7 +715,8 @@ class _EditorBar extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: AppColors.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.accent.withValues(alpha: 0.4)),
+                  border: Border.all(
+                      color: AppColors.accent.withValues(alpha: 0.4)),
                 ),
                 child: updatingSanctuary
                     ? SizedBox(
@@ -662,9 +753,10 @@ class _EditorBar extends StatelessWidget {
     final appState = context.read<AppState>();
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             const SizedBox(height: 8),
             // ── Export ────────────────────────────────────────────────────
@@ -672,8 +764,8 @@ class _EditorBar extends StatelessWidget {
             if (isReflectionEntry && entry.moodColor != 'reflection')
               ListTile(
                 leading: Icon(Icons.public_rounded, color: AppColors.accent),
-                title: Text('Publish',
-                    style: TextStyle(color: AppColors.accent)),
+                title:
+                    Text('Publish', style: TextStyle(color: AppColors.accent)),
                 subtitle: const Text('Share this reply with the community'),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -689,8 +781,7 @@ class _EditorBar extends StatelessWidget {
                   await CloudflareService.instance.deleteWriteBack(entry.id);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                          content: Text('Unpublished.')),
+                      const SnackBar(content: Text('Unpublished.')),
                     );
                   }
                 },
@@ -743,8 +834,7 @@ class _EditorBar extends StatelessWidget {
                 },
               ),
             ListTile(
-              leading:
-                  Icon(Icons.delete_outline, color: AppColors.danger),
+              leading: Icon(Icons.delete_outline, color: AppColors.danger),
               title: Text('Delete piece',
                   style: TextStyle(color: AppColors.danger)),
               onTap: () {
@@ -801,8 +891,8 @@ class _EditorBar extends StatelessWidget {
             if (stories.isEmpty)
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: Text(
-                    'No collections yet. Create one from the Shelf tab.'),
+                child:
+                    Text('No collections yet. Create one from the Shelf tab.'),
               ),
             const SizedBox(height: 8),
           ],
@@ -834,8 +924,7 @@ class _EditorBar extends StatelessWidget {
                   ..pop();
               }
             },
-            child:
-                Text('Delete', style: TextStyle(color: AppColors.danger)),
+            child: Text('Delete', style: TextStyle(color: AppColors.danger)),
           ),
         ],
       ),

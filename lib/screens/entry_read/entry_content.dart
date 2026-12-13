@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../models/entry.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/motion.dart';
 import '../../theme/app_typography.dart';
 import '../../widgets/shared_widgets.dart';
 import '../editor/editor_canvas.dart';
@@ -58,7 +59,8 @@ class EntryContent extends StatelessWidget {
             style: AppTypography.entryDate(mutedColor),
           ),
 
-          const SizedBox(height: 28),
+          const PageRule(),
+          const SizedBox(height: 20),
 
           // ── Body: blocks (new) or markdown (legacy) ────────────────────
           if (entry.blocksJson != null && entry.blocksJson!.isNotEmpty)

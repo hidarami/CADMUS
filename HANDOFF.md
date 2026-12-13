@@ -41,9 +41,8 @@ second, with nothing to decide first.
 - They dislike clutter: **one hero per screen**, nothing fighting for attention.
 - They are broke: no real-money features; coins are **deferred**.
 - They test on a real Android phone. Anything visual is unseen until they run it.
-- They said the **editor and reading screens are good: do not redesign them.**
-  Only change what the palette forces (colours). Layout work is for the other
-  screens (navigation, community, profile, shelf, settings, sheets).
+- On 2026-12-13 the owner explicitly included the editor and readers. Preserve the
+  instant writing path, private drafts and explicit publishing confirmation.
 
 ## 3. Current state of the repo
 
@@ -185,7 +184,7 @@ Look and motion
   wrapped by `main_bottom_nav.dart`), full-screen liquid menu
   (`lib/screens/menu/menu_panel.dart`), solid ink buttons at the top of Home
   (`lib/widgets/ink_button.dart`), animated splash, new icon (black C with a
-  ball terminal; `python3 tool/generate_icons.py`), black/white landing page
+  split pen nib, `python3 tool/generate_icons.py`), black/white landing page
   (`docs/index.html`), flat switches, labels file, docs rewritten.
 
 Hygiene
@@ -213,15 +212,14 @@ tokens file, Aa reading sheet with live preview, reading-font shortlist
 (4 serif + DM Sans; older keys still render), category auto-suggest at
 publish, anonymous-publish explainer. **Not done / gated:** J's "text
 decides the form" reader layouts and replies-as-pieces (owner decisions
-pending, §10), scroll-motion garnish, server push FCM (needs Firebase
+pending, §10), server push FCM (needs Firebase
 config), everything in K (nothing has been seen on a device), and the
 release chores in L. The owner asked this question directly; keep this
 section honest as you progress.
 
 ## 7. What is LEFT (ordered; each item has acceptance criteria)
 
-Work in this order. Verify with section 4 after each item. Do not touch editor
-or reader layouts.
+Verify with section 4 after each item. The following sections include historical acceptance criteria.
 
 ### A. Read panel redesign (community home) [owner request, high priority]
 Files: `lib/screens/community/community_panel.dart` (2,241 lines; contains the
@@ -245,7 +243,7 @@ auth sheets (make `_PublishSheet` public).
 - Below the hero: a **segmented control** (For you · Recent · Saved) with a
   sliding underline, one topic menu and feed cards with title, two-line excerpt,
   author avatar + name, read time, appreciations, bookmark.
-- Publish is a quiet text action beside the topic menu. Keep the single featured piece visible without an empty message.
+- Publish is in the editor when Read is enabled. The first-publication invitation remains on an empty Read tab. Keep the single featured piece visible without an empty message.
 - Remove all per-category colours and gradients (`_categoryColor`,
   `_entryGradient`, `_avatarColor` in this file): bicolor only.
 - Acceptance: no hard-coded hue anywhere in the panel; hero never shows an
@@ -375,8 +373,7 @@ Count of `Color(0x...)`/`Color.fromARGB` outside `app_colors.dart`:
 `community_entry_viewer` (3), `community_panel` (2), `reflection_editor_screen`
 (2), `export_service` (2, PDF; check). White/black with alpha for scrims,
 glass and hairlines are fine; any hue (category colours, pink "Love" tags,
-yellow highlights, gradients) must go. Editor/reader files: change **colours
-only**, nothing else.
+yellow highlights, gradients) must go. Editor and reader controls follow ink and paper.
 
 ### J. Brief items never finished (from `docs`: the original redesign brief)
 - **"The text decides the form."** Not implemented: poems should read with
@@ -418,7 +415,7 @@ Play Data Safety form (no location, Cloudflare disclosed); moderation done; set
 
 ## 8. Rules of the road (do not break)
 
-1. **Do not redesign the editor or the reader.** Colour changes only.
+1. Preserve immediate writing, autosave and the separate confirmation before publishing.
 2. **Never delete user data.** Keep DB columns and migrations; old backups must
    restore (unknown tables like `todos` are ignored on restore).
 3. **Words come from `lib/config/labels.dart`.** Add a label there, not a
@@ -455,12 +452,12 @@ lib/
   models/                       entry (displayTitle/displayPreview), story (= collection), published_entry, ...
   services/                     cloudflare_service (all HTTP), notification_service, export_service, ...
   screens/
-    splash_screen.dart          animated letter -> C -> wordmark
+    splash_screen.dart          animated pen-nib C and wordmark
     home_screen.dart            shell: panels + LiquidNavBar + top buttons
     home/write_panel.dart       Home tab
     library/                    Shelf (library_panel), collection_screen, story_card
     community/                  Read tab (community_panel), viewer, profile, reflections, write-back
-    editor/, entry_read/        DO NOT REDESIGN
+    editor/, entry_read/        private writing, publishing review and reading
     menu/menu_panel.dart        full-screen liquid menu
     settings/, search/, lock/
   widgets/                      liquid_nav_bar, main_bottom_nav, ink_button, glass_button (editor pills),
@@ -485,7 +482,8 @@ the UI words come from `Labels`.
 - ~~Whether to keep "Publish anonymously" and how to word what readers see.~~
   Kept, with an explainer under the toggle ("Readers will see this as
   Anonymous…"). Reword in the publish sheet if you prefer.
-- Release signing fingerprint (`ANDROID_CERT_SHA256` env var) and the public
-  domain for share links (manifest host placeholder + `WEB_URL` fallback).
+- The installed release certificate was registered on Cloudflare. Android verified
+  the domain on the test phone. Check store signing separately and confirm the
+  public download URL. Instagram requires a Link sticker for Story images.
   Steps in `CLOUDFLARE_SETUP.md` ("Share links" and "Featured ranking").
 - ~~Whether the root junk files can go.~~ Deleted 2026-12-13 at owner request.

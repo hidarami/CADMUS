@@ -91,7 +91,7 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
     }
   }
 
-  Future<void> _shareCard() async {
+  Future<void> _shareCard({bool story = false}) async {
     if (_sharing ||
         !_pages.hasClients ||
         _pages.position.isScrollingNotifier.value) {
@@ -133,6 +133,10 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
       }
 
       // Share the local image directly. A private piece has no public URL.
+      if (story) {
+        await _copyLink();
+        if (!mounted) return;
+      }
       final link = _link;
       final shareText = <String>[
         if (widget.entry.title.isNotEmpty) widget.entry.title,
@@ -140,7 +144,7 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
       ].join('\n');
       final result = await Share.shareXFiles(
         [XFile(file.path, mimeType: 'image/png')],
-        text: shareText.isEmpty ? null : shareText,
+        text: story || shareText.isEmpty ? null : shareText,
         subject: widget.entry.title.isEmpty ? 'Cadmus' : widget.entry.title,
         sharePositionOrigin: sharePositionOrigin,
       );
@@ -311,6 +315,18 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
 
                   const SizedBox(height: 16),
 
+                  if (_link.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Share to Stories'),
+                        subtitle: const Text(
+                            'Copies the link. In Instagram, add a Link sticker and paste it.'),
+                        trailing: const Icon(Icons.arrow_outward_rounded),
+                        onTap: _sharing ? null : () => _shareCard(story: true),
+                      ),
+                    ),
                   // ── Share image + Copy link ──────────────────────────
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

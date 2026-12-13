@@ -165,14 +165,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       color: textColor)),
               const SizedBox(height: 2),
               Text('Where would you like to search?',
-                  style:
-                      GoogleFonts.inter(fontSize: 13, color: mutedColor)),
+                  style: GoogleFonts.inter(fontSize: 13, color: mutedColor)),
               const SizedBox(height: 18),
               GestureDetector(
                 onTap: () {
                   Navigator.pop(context);
-                  Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => const SearchScreen()));
+                  Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const SearchScreen()));
                 },
                 child: Container(
                   padding: const EdgeInsets.all(14),
@@ -258,8 +257,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       fontSize: 15,
                                       fontWeight: FontWeight.w600,
                                       color: textColor)),
-                              Text(
-                                  'Search pieces published by others',
+                              Text('Search pieces published by others',
                                   style: GoogleFonts.inter(
                                       fontSize: 12, color: mutedColor)),
                             ],
@@ -311,7 +309,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       backgroundColor: atmo.backgroundFor(dark),
       body: Stack(
         children: [
-          IndexedStack(index: safeIndex, children: panels),
+          IndexedStack(index: safeIndex, children: [
+            for (var i = 0; i < panels.length; i++)
+              AnimatedSlide(
+                key: ValueKey(panels[i].runtimeType),
+                offset: i == safeIndex ? Offset.zero : const Offset(0, .045),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 460),
+                curve: const SpringCurve(stiffness: 152, seconds: .52),
+                child: panels[i],
+              ),
+          ]),
           HomePersistentUI(
             onMenuTap: _openMenu,
             onSearchTap: _openSearch,
