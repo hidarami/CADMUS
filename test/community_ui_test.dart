@@ -61,9 +61,15 @@ class _Community extends CommunityState {
 }
 
 // Use Flutter's bundled fonts for offline layout tests, without downloading fonts.
+final _sdkFonts = <String, File>{
+  for (final file in Directory(
+          "${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts")
+      .listSync()
+      .whereType<File>())
+    file.uri.pathSegments.last.toLowerCase(): file,
+};
+
 void _offlineFonts(WidgetTester tester) {
-  final root = Platform.environment['FLUTTER_ROOT']!;
-  final dir = '$root/bin/cache/artifacts/material_fonts';
   final assets = <String, List<Map<String, String>>>{
     for (final family in [
       'CrimsonPro',
@@ -97,7 +103,7 @@ void _offlineFonts(WidgetTester tester) {
             ? 'italic'
             : 'regular';
     return ByteData.sublistView(
-        File('$dir/roboto-$weight.ttf').readAsBytesSync());
+        _sdkFonts['roboto-$weight.ttf']!.readAsBytesSync());
   });
 }
 
@@ -120,15 +126,13 @@ void main() {
         (tester) async {
       _offlineFonts(tester);
       await tester.runAsync(() async {
-        final fonts =
-            "${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts";
         for (final font in {
           'MaterialIcons': 'materialicons-regular.otf',
           'Roboto': 'roboto-regular.ttf'
         }.entries) {
           final loader = FontLoader(font.key)
             ..addFont(Future.value(ByteData.sublistView(
-                File('$fonts/${font.value}').readAsBytesSync())));
+                _sdkFonts[font.value]!.readAsBytesSync())));
           await loader.load();
         }
         await GoogleFonts.pendingFonts([
