@@ -41,6 +41,10 @@ This creates all tables in `schema.sql` (users, stories/entries/todos
 mirror, published entries, claps, comments, write-backs, replies, views,
 featured).
 
+For an existing D1 database created before literary forms were added, apply
+`cloudflare/migrations/0001_literary_form.sql` once before deploying the
+updated Worker. The full schema already includes both fields for new databases.
+
 ## 4. Secrets
 
 ```powershell
@@ -198,15 +202,25 @@ the short link in its footer.
 
 ## Google sign-in (optional)
 
-1. In Google Cloud Console, create an **OAuth 2.0 Web application** client
-   → its client ID is the `GOOGLE_WEB_CLIENT_ID` (app build flag + Worker
-   secret, same value).
-2. Create an **Android OAuth client** with package `com.cadmus.app` and the
-   SHA-1 fingerprint of your signing certificate (release keystore for
-   store builds, debug keystore for local builds — mismatch shows a
-   "not configured for this build" message in-app).
-3. The Worker verifies the Google ID token against Google's JWKS and
-   checks the audience against `GOOGLE_WEB_CLIENT_ID`.
+1. In Google Auth Platform, create an **OAuth 2.0 Web application** client.
+   Use its ID as `GOOGLE_WEB_CLIENT_ID` in the app build and the Worker.
+2. In the same Google Cloud project, create an **Android OAuth client**
+   for package `com.cadmus.app` and the SHA-1 of the certificate that
+   signed the installed build. For a downloaded APK, run
+   `apksigner verify --print-certs <path-to-apk>` and use the signer's
+   SHA-1. For a Google Play install, use the Play app signing certificate.
+   For local debug builds, use the debug certificate. Register each distinct
+   signing certificate that users need.
+3. In **Audience**, add the account under **Test users** if the app is
+   External and in Testing. If the app is Internal, use an account in the
+   configured Workspace organization.
+
+Android error **12500** means Google Play services failed during native
+sign-in, before Cadmus could send an ID token to the Worker. Check the Android
+package and SHA-1, Web client ID, and Audience settings above. If you change the
+Web client ID, update both the build configuration and the Worker and rebuild
+the app. Once native sign-in succeeds, the Worker verifies the Google ID token
+against Google's JWKS and checks its audience against `GOOGLE_WEB_CLIENT_ID`.
 
 Apple/Facebook/GitHub/Discord/Twitter buttons in the auth sheet return a
 graceful "not available yet" message — only email/password and Google are

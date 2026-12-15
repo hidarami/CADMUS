@@ -6,6 +6,7 @@ import '../theme/app_colors.dart';
 import '../services/cloudflare_service.dart';
 import '../models/story.dart';
 import '../models/entry.dart';
+import '../models/document_metadata.dart';
 import '../data/story_dao.dart';
 import '../data/entry_dao.dart';
 
@@ -24,11 +25,17 @@ class AppState extends ChangeNotifier {
   // publishes or chooses to read others. Cadmus is private by default.
   bool _isSanctuaryEnabled = false;
   String _preferredFont = 'crimsonPro';
+  double _readingSize = 19;
+  double _readingLineHeight = 1.65;
+  double _readingMargin = 24;
 
   bool get isDarkMode => _isDarkMode;
   bool get isBiometricEnabled => _isBiometricEnabled;
   bool get isSanctuaryEnabled => _isSanctuaryEnabled;
   String get preferredFont => _preferredFont;
+  double get readingSize => _readingSize;
+  double get readingLineHeight => _readingLineHeight;
+  double get readingMargin => _readingMargin;
 
   // ── Stories ───────────────────────────────────────────────────────────────
   List<Story> _stories = [];
@@ -103,6 +110,15 @@ class AppState extends ChangeNotifier {
     _isSanctuaryEnabled = prefs.getBool('isSanctuaryEnabled') ?? false;
     _isLocked = prefs.getBool('isLocked') ?? false;
     _preferredFont = prefs.getString('preferredFont') ?? 'crimsonPro';
+    _readingSize = (prefs.getDouble('readingSize') ?? 19)
+        .clamp(14, 28)
+        .toDouble();
+    final lineHeight = prefs.getDouble('readingLineHeight');
+    _readingLineHeight = [1.4, 1.65, 1.9].contains(lineHeight)
+        ? lineHeight!
+        : 1.65;
+    final margin = prefs.getDouble('readingMargin');
+    _readingMargin = [16.0, 24.0, 32.0].contains(margin) ? margin! : 24;
   }
 
   Future<void> setDarkMode(bool value) async {
@@ -136,6 +152,23 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('preferredFont', font);
+  }
+
+  Future<void> setReadingLayout({
+    double? size,
+    double? lineHeight,
+    double? margin,
+  }) async {
+    if (size != null) _readingSize = size;
+    if (lineHeight != null) _readingLineHeight = lineHeight;
+    if (margin != null) _readingMargin = margin;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    if (size != null) await prefs.setDouble('readingSize', _readingSize);
+    if (lineHeight != null) {
+      await prefs.setDouble('readingLineHeight', _readingLineHeight);
+    }
+    if (margin != null) await prefs.setDouble('readingMargin', _readingMargin);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -243,8 +276,7 @@ class AppState extends ChangeNotifier {
   /// Creates a new, empty piece. With no [storyId] it is a loose piece that
   /// belongs to no collection; a collection can be chosen later.
   Future<Entry> createEntry({String? storyId}) async {
-    final entry = Entry(storyId: storyId);
-    await EntryDao.instance.insert(entry);
+    final entry = await EntryDao.instance.insert(Entry(storyId: storyId));
     _pieces.insert(0, entry);
     if (storyId != null && _activeStory?.id == storyId) {
       _currentEntries.insert(0, entry);
@@ -254,7 +286,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> saveEntry(Entry entry) async {
-    await EntryDao.instance.update(entry);
+    entry = await EntryDao.instance.update(entry);
 
     // Home list: an edited piece moves to the top.
     _pieces.removeWhere((e) => e.id == entry.id);
@@ -277,6 +309,41 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> duplicateEntry(Entry original) async {
+    final copy = await EntryDao.instance.insert(
+      Entry(
+        storyId: original.storyId,
+        title: original.title,
+        content: original.content,
+        headerImage: original.headerImage,
+        headerImageRatio: original.headerImageRatio,
+        images: List.of(original.images),
+        blocksJson: original.blocksJson,
+        textAlignment: original.textAlignment,
+        document: DocumentMetadata(
+          form: original.document.form,
+          entryDate: original.document.entryDate,
+        ),
+      ),
+    );
+    _pieces.insert(0, copy);
+    if (_activeStory != null && _activeStory!.id == copy.storyId) {
+      _currentEntries.insert(0, copy);
+    }
+    notifyListeners();
+  }
+
+  Future<void> reorderCollection(
+    Story story,
+    List<Entry> orderedEntries,
+  ) async {
+    await EntryDao.instance.reorder(
+      story.id,
+      orderedEntries.map((entry) => entry.id).toList(),
+    );
+    await refreshEntries();
+  }
+
   /// Removes a piece that never got any words, so abandoned "+" taps don't
   /// pile up in the bin. Not for pieces the writer wrote and deleted.
   Future<void> discardEmptyEntry(String id) async {
@@ -288,8 +355,6 @@ class AppState extends ChangeNotifier {
 
   Future<void> deleteEntry(String id) async {
     await EntryDao.instance.softDelete(id);
-    // If this entry was published to Sanctuary, remove it there too
-    CloudflareService.instance.deletePublishedEntry(id);
     // Move entry to deleted list in memory — avoids a DB round-trip
     final pieceIdx = _pieces.indexWhere((e) => e.id == id);
     if (pieceIdx != -1) {

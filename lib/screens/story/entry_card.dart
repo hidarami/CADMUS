@@ -8,6 +8,7 @@ import '../../models/entry.dart';
 import '../../providers/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/motion.dart';
+import '../entry_read/delete_piece_dialog.dart';
 
 class EntryCard extends StatelessWidget {
   final Entry entry;
@@ -114,7 +115,6 @@ class EntryCard extends StatelessWidget {
   }
 
   void _showContextMenu(BuildContext context) {
-    final appState = context.read<AppState>();
     showModalBottomSheet<void>(
       context: context,
       shape: const RoundedSuperellipseBorder(
@@ -131,7 +131,7 @@ class EntryCard extends StatelessWidget {
                   style: TextStyle(color: AppColors.danger)),
               onTap: () {
                 Navigator.pop(ctx);
-                appState.deleteEntry(entry.id);
+                showDeletePieceDialog(context, entry);
               },
             ),
             const SizedBox(height: 8),

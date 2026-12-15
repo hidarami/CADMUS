@@ -233,6 +233,11 @@ class CloudflareService implements BackendService {
       final res = await _sendRaw('POST', '/auth/google', {'idToken': idToken});
       return await _authError(res);
     } on PlatformException catch (e) {
+      if (e.code == 'sign_in_failed' &&
+          RegExp(r'\b12500\s*:').hasMatch(e.message ?? '')) {
+        return 'Google could not sign you in (error 12500). '
+            'Try another Google account or sign in with email.';
+      }
       // Google Play Services error code 10 = DEVELOPER_ERROR: the Android
       // OAuth client in Google Cloud Console is missing or has the wrong
       // SHA-1 fingerprint for this build's signing certificate.
@@ -241,9 +246,12 @@ class CloudflareService implements BackendService {
         return 'Google did not recognize this Android app (error 10). '
             'Check the package and signing certificate in Google Auth Platform.';
       }
-      return e.message ?? 'Google sign-in failed.';
-    } catch (e) {
-      return e.toString();
+      if (e.code == 'network_error') {
+        return 'Google sign-in could not connect. Check your internet and try again.';
+      }
+      return 'Google sign-in failed. Try again or sign in with email.';
+    } catch (_) {
+      return 'Google sign-in failed. Try again or sign in with email.';
     }
   }
 
@@ -331,19 +339,28 @@ class CloudflareService implements BackendService {
     String? profileImageUrl,
   }) async {
     if (!isAuthenticated) throw Exception('Not authenticated');
-    await _send('POST', '/published', body: {
-      'id': entry.id,
-      'user_id': userId,
-      'title': entry.displayTitle,
-      'content': entry.content,
-      'blocks_json': entry.blocksJson,
-      'is_anonymous': isAnonymous,
-      'display_name': isAnonymous ? null : displayName,
-      'header_image': entry.headerImage,
-      'header_image_ratio': entry.headerImageRatio,
-      'category': category,
-      'profile_image_url': isAnonymous ? null : profileImageUrl,
-    });
+    final response = await _send(
+      'POST',
+      '/published',
+      body: {
+        'id': entry.id,
+        'user_id': userId,
+      'title': entry.title,
+        'content': entry.content,
+        'blocks_json': entry.blocksJson,
+        'is_anonymous': isAnonymous,
+        'display_name': isAnonymous ? null : displayName,
+        'header_image': entry.headerImage,
+        'header_image_ratio': entry.headerImageRatio,
+        'category': category,
+        'literary_form': entry.document.form.name,
+      'entry_date': entry.document.entryDate?.toIso8601String(),
+        'profile_image_url': isAnonymous ? null : profileImageUrl,
+      },
+    );
+    if (response is! Map || response['ok'] != true) {
+      throw StateError('Could not publish this revision.');
+    }
   }
 
   @override
@@ -389,6 +406,16 @@ class CloudflareService implements BackendService {
   Future<void> deletePublishedEntry(String entryId) async {
     if (!isAuthenticated) return;
     await _send('DELETE', '/published/$entryId');
+  }
+
+  Future<bool> withdrawPublication(
+    String entryId, {
+    bool isReply = false,
+  }) async {
+    if (!isAuthenticated) return false;
+    final collection = isReply ? 'writebacks' : 'published';
+    final response = await _send('DELETE', '/$collection/$entryId');
+    return response is Map && response['ok'] == true;
   }
 
   @override

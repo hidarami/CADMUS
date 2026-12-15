@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/featured_ranking.dart';
 import '../models/published_entry.dart';
+import '../models/document_metadata.dart';
+import '../data/entry_dao.dart';
 import '../models/community_comment.dart';
 import '../models/entry.dart';
 import '../services/cloudflare_service.dart';
@@ -204,33 +206,39 @@ class CommunityState extends ChangeNotifier {
   Map<String, double> get readProgress => _readProgress;
   Map<String, int> get readLastAt => _readLastAt;
 
-  Map<String, dynamic> _snapshotFromEntry(PublishedEntry e,
-      {String? savedAt}) =>
-      {
-        'id': e.id,
-        'title': e.title,
-        'author': e.authorLabel,
-        'author_id': e.userId,
-        'excerpt': e.preview(160),
-        'category': e.category,
-        'author_image_url': e.authorImageUrl,
-        'created_at': e.createdAt.toIso8601String(),
-        'saved_at': savedAt ?? DateTime.now().toIso8601String(),
-      };
+  Map<String, dynamic> _snapshotFromEntry(
+    PublishedEntry e, {
+    String? savedAt,
+  }) => {
+    'id': e.id,
+    'title': e.title,
+    'author': e.authorLabel,
+    'author_id': e.userId,
+    'excerpt': e.preview(160),
+    'category': e.category,
+    'literary_form': e.literaryForm.name,
+    'entry_date': e.entryDate?.toIso8601String(),
+    'author_image_url': e.authorImageUrl,
+    'created_at': e.createdAt.toIso8601String(),
+    'saved_at': savedAt ?? DateTime.now().toIso8601String(),
+  };
 
   PublishedEntry _entryFromSnapshot(Map<String, dynamic> s) => PublishedEntry(
-        id: s['id'] as String,
-        userId: s['author_id']?.toString() ?? '',
-        title: s['title'] as String? ?? '',
-        content: s['excerpt'] as String? ?? '',
-        category: s['category'] as String?,
-        displayName: s['author'] as String?,
-        isAnonymous: (s['author'] as String? ?? '') == 'Anonymous',
-        authorImageUrl: s['author_image_url'] as String?,
-        createdAt: DateTime.tryParse(s['created_at'] as String? ?? '') ??
-            DateTime.tryParse(s['saved_at'] as String? ?? '') ??
-            DateTime.now(),
-      );
+    id: s['id'] as String,
+    userId: s['author_id']?.toString() ?? '',
+    title: s['title'] as String? ?? '',
+    content: s['excerpt'] as String? ?? '',
+    category: s['category'] as String?,
+    literaryForm: LiteraryForm.fromName(s['literary_form']),
+    entryDate: DateTime.tryParse(s['entry_date'] as String? ?? ''),
+    displayName: s['author'] as String?,
+    isAnonymous: (s['author'] as String? ?? '') == 'Anonymous',
+    authorImageUrl: s['author_image_url'] as String?,
+    createdAt:
+        DateTime.tryParse(s['created_at'] as String? ?? '') ??
+        DateTime.tryParse(s['saved_at'] as String? ?? '') ??
+        DateTime.now(),
+  );
 
   /// The best local copy of a piece we have: feed/my-posts entry if loaded,
   /// otherwise its saved snapshot.
@@ -510,6 +518,16 @@ class CommunityState extends ChangeNotifier {
         category: category,
         profileImageUrl: _profileImageUrl,
       );
+      try {
+        await EntryDao.instance.setPublishedRevision(
+          entry.id,
+          entry.document.revision,
+        );
+      } catch (_) {
+        debugPrint(
+          '[CommunityState] Could not save the local publication status.',
+        );
+      }
       await loadFeed(refresh: true);
       await loadMyPosts();
       // First publish is the moment notifications start to make sense, so
@@ -619,7 +637,10 @@ class CommunityState extends ChangeNotifier {
 
   Future<void> deletePost(String entryId) async {
     try {
-      await CloudflareService.instance.deletePublishedEntry(entryId);
+      if (!await CloudflareService.instance.withdrawPublication(entryId)) {
+        return;
+      }
+      await EntryDao.instance.setPublishedRevision(entryId, null);
       _myPosts.removeWhere((e) => e.id == entryId);
       _feed.removeWhere((e) => e.id == entryId);
       notifyListeners();

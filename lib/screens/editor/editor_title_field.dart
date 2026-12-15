@@ -7,6 +7,7 @@ import '../../providers/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/motion.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/tokens.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EDITOR TITLE FIELD
@@ -18,12 +19,14 @@ class EditorTitleField extends StatefulWidget {
   final TextEditingController controller;
   final Entry entry;
   final ValueChanged<DateTime> onDateChanged;
+  final VoidCallback onTitleChanged;
 
   const EditorTitleField({
     super.key,
     required this.controller,
     required this.entry,
     required this.onDateChanged,
+    required this.onTitleChanged,
   });
 
   @override
@@ -36,7 +39,7 @@ class _EditorTitleFieldState extends State<EditorTitleField> {
   @override
   void initState() {
     super.initState();
-    _displayDate = widget.entry.createdAt;
+    _displayDate = widget.entry.document.entryDate ?? widget.entry.createdAt;
   }
 
   Future<void> _pickDate() async {
@@ -46,7 +49,7 @@ class _EditorTitleFieldState extends State<EditorTitleField> {
       firstDate: DateTime(2000),
       lastDate: DateTime.now().add(const Duration(days: 1)),
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
 
     // Preserve original time, change only date
     final updated = DateTime(
@@ -72,8 +75,9 @@ class _EditorTitleFieldState extends State<EditorTitleField> {
         // ── Title TextField ────────────────────────────────────────────────
         TextField(
           controller: widget.controller,
+          onChanged: (_) => widget.onTitleChanged(),
           style: AppTypography.editorTitle(textColor),
-          textInputAction: TextInputAction.next,
+          textInputAction: TextInputAction.newline,
           maxLines: null,
           decoration: InputDecoration(
             border: InputBorder.none,
@@ -85,7 +89,7 @@ class _EditorTitleFieldState extends State<EditorTitleField> {
           ),
         ),
 
-        const SizedBox(height: 6),
+        const SizedBox(height: Tokens.space12),
 
         // ── Tappable date ──────────────────────────────────────────────────
         GestureDetector(
@@ -95,6 +99,7 @@ class _EditorTitleFieldState extends State<EditorTitleField> {
             style: AppTypography.entryDate(mutedColor),
           ),
         ),
+        const SizedBox(height: Tokens.space20),
         const PageRule(),
       ],
     );

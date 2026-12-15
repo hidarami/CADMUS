@@ -6,12 +6,15 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
-import 'package:pdf/pdf.dart';
+import 'package:flutter/services.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import '../models/entry.dart';
 import '../models/editor_block.dart';
+import '../models/literary_content.dart';
+import 'literary_pdf.dart';
+import 'literary_epub.dart';
 import '../theme/app_colors.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -28,147 +31,87 @@ class ExportService {
   ExportService._();
   static final ExportService instance = ExportService._();
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // TXT EXPORT
-  // ─────────────────────────────────────────────────────────────────────────
+  Future<void> exportAsTxt(Entry entry) =>
+      exportText([entry], title: entry.displayTitle);
 
-  Future<void> exportAsTxt(Entry entry) async {
-    try {
-      final dateStr = DateFormat('EEEE, MMMM d, yyyy').format(entry.createdAt);
-      final buffer = StringBuffer();
+  Future<void> exportAsMarkdown(Entry entry) =>
+      exportText([entry], title: entry.displayTitle, markdown: true);
 
-      buffer.writeln(entry.displayTitle);
-      buffer.writeln(dateStr);
-      buffer.writeln();
-
-      String body;
-      if (entry.blocksJson != null && entry.blocksJson!.isNotEmpty) {
-        body = plainTextFromBlocks(deserializeBlocks(entry.blocksJson!));
+  Future<void> exportText(
+    List<Entry> entries, {
+    required String title,
+    bool markdown = false,
+    bool collection = false,
+  }) async {
+    final buffer = StringBuffer();
+    if (collection) buffer.writeln(markdown ? '# $title\n' : '$title\n');
+    for (final (index, entry) in entries.indexed) {
+      if (index > 0) buffer.write('\n\n');
+      if (entry.title.trim().isNotEmpty) {
+        final prefix = markdown ? (collection ? '## ' : '# ') : '';
+        buffer.writeln('$prefix${entry.title}\n');
+      }
+      final blocks = entry.blocksJson == null
+          ? blocksFromLegacy(entry)
+          : deserializeBlocks(entry.blocksJson!);
+      if (blocks.isEmpty && entry.content.isNotEmpty) {
+        buffer.write(entry.content);
       } else {
-        body = _stripMarkdown(entry.content);
+        buffer.write(
+          markdown ? literaryMarkdown(blocks) : literaryPlainText(blocks),
+        );
       }
-      if (body.trim().isNotEmpty) buffer.writeln(body);
-
-      final file = await _writeTempFile(
-        name: '${_sanitizeFilename(entry.displayTitle)}.txt',
-        content: buffer.toString(),
-      );
-
-      await Share.shareXFiles(
-        [XFile(file.path)],
-        subject: entry.displayTitle,
-      );
-    } catch (e) {
-      debugPrint('[ExportService] exportAsTxt error: $e');
-      rethrow;
     }
+    final extension = markdown ? 'md' : 'txt';
+    final file = await _writeTempFile(
+      name: '${_sanitizeFilename(title)}.$extension',
+      content: buffer.toString(),
+    );
+    await Share.shareXFiles([XFile(file.path)], subject: title);
   }
 
-  /// Replaces common Unicode typography characters that many PDF fonts
-  /// cannot render (curly quotes, dashes, ellipsis, etc.).
-  String _sanitizeForPdf(String text) {
-    return text
-        .replaceAll('\u2018', "'")
-        .replaceAll('\u2019', "'")
-        .replaceAll('\u201C', '"')
-        .replaceAll('\u201D', '"')
-        .replaceAll('\u2014', '--')
-        .replaceAll('\u2013', '-')
-        .replaceAll('\u2026', '...')
-        .replaceAll('\u00A0', ' ')
-        .replaceAll('\u2022', '-')
-        .replaceAll('\uFFFC', '');
+  Future<void> exportAsPdf(Entry entry) =>
+      exportPdf([entry], title: entry.displayTitle);
+
+  Future<void> exportEpub(List<Entry> entries, {required String title}) async {
+    final bytes = renderLiteraryEpub(title, entries);
+    final file = await _writeTempFileBytes(
+      name: '${_sanitizeFilename(title)}.epub',
+      bytes: bytes,
+    );
+    await Share.shareXFiles([
+      XFile(file.path, mimeType: 'application/epub+zip'),
+    ], subject: title);
   }
 
-  String _stripMarkdown(String md) {
-    return md
-        .replaceAll(RegExp(r'#{1,6}\s'), '')
-        .replaceAll(RegExp(r'\*{2,}|__'), '')
-        .replaceAll(RegExp(r'\*|_'), '')
-        .replaceAll(RegExp(r'`{1,3}'), '')
-        .replaceAll(RegExp(r'>\s'), '')
-        .replaceAll(RegExp(r'==(.+?)=='), r'$1')
-        .replaceAll(RegExp(r'\[([^\]]+)\]\([^)]+\)'), r'$1')
-        .trim();
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // PDF EXPORT
-  // ─────────────────────────────────────────────────────────────────────────
-
-  Future<void> exportAsPdf(Entry entry) async {
-    try {
-      final doc = pw.Document();
-      final dateStr =
-          DateFormat('EEEE, MMMM d, yyyy • h:mm a').format(entry.createdAt);
-
-      pw.MemoryImage? headerImg;
-      if (entry.hasHeaderImage) {
-        try {
-          final imgFile = File(entry.headerImage!);
-          if (await imgFile.exists()) {
-            final bytes = await imgFile.readAsBytes();
-            headerImg = pw.MemoryImage(bytes);
-          }
-        } catch (e) { debugPrint('[export_service] $e'); }
-      }
-
-      String bodyContent;
-      if (entry.blocksJson != null && entry.blocksJson!.isNotEmpty) {
-        bodyContent = _sanitizeForPdf(
-            plainTextFromBlocks(deserializeBlocks(entry.blocksJson!)));
-      } else {
-        bodyContent = _sanitizeForPdf(_stripMarkdown(entry.content));
-      }
-
-      doc.addPage(
-        pw.MultiPage(
-          pageFormat: PdfPageFormat.a4,
-          margin: const pw.EdgeInsets.all(48),
-          build: (ctx) => [
-            if (headerImg != null) ...[
-              pw.ClipRRect(
-                horizontalRadius: 8,
-                verticalRadius: 8,
-                child: pw.Image(headerImg, height: 180, fit: pw.BoxFit.cover),
-              ),
-              pw.SizedBox(height: 24),
-            ],
-            pw.Text(
-              entry.displayTitle,
-              style: pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold),
-            ),
-            pw.SizedBox(height: 6),
-            pw.Text(
-              dateStr,
-              style: const pw.TextStyle(fontSize: 12, color: PdfColors.grey600),
-            ),
-            pw.SizedBox(height: 24),
-            pw.Divider(color: PdfColors.grey300),
-            pw.SizedBox(height: 16),
-            if (bodyContent.trim().isNotEmpty)
-              pw.Text(
-                bodyContent,
-                style: const pw.TextStyle(fontSize: 13, lineSpacing: 6),
-              ),
-          ],
-        ),
-      );
-
-      final bytes = await doc.save();
-      final file = await _writeTempFileBytes(
-        name: '${_sanitizeFilename(entry.displayTitle)}.pdf',
-        bytes: bytes,
-      );
-
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'application/pdf')],
-        subject: entry.displayTitle,
-      );
-    } catch (e) {
-      debugPrint('[ExportService] exportAsPdf error: $e');
-      rethrow;
-    }
+  Future<void> exportPdf(
+    List<Entry> entries, {
+    required String title,
+    bool collection = false,
+  }) async {
+    const fonts = 'assets/fonts/crimson_pro';
+    final theme = pw.ThemeData.withFont(
+      base: pw.Font.ttf(await rootBundle.load('$fonts/CrimsonPro-Regular.ttf')),
+      bold: pw.Font.ttf(await rootBundle.load('$fonts/CrimsonPro-Bold.ttf')),
+      italic: pw.Font.ttf(
+        await rootBundle.load('$fonts/CrimsonPro-Italic.ttf'),
+      ),
+      boldItalic: pw.Font.ttf(
+        await rootBundle.load('$fonts/CrimsonPro-BoldItalic.ttf'),
+      ),
+    );
+    final bytes = await renderLiteraryPdf(
+      entries,
+      theme: theme,
+      collectionTitle: collection ? title : null,
+    );
+    final file = await _writeTempFileBytes(
+      name: '${_sanitizeFilename(title)}.pdf',
+      bytes: bytes,
+    );
+    await Share.shareXFiles([
+      XFile(file.path, mimeType: 'application/pdf'),
+    ], subject: title);
   }
 
   // ─────────────────────────────────────────────────────────────────────────

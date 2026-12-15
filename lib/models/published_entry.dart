@@ -1,5 +1,7 @@
 import 'package:uuid/uuid.dart';
 
+import 'document_metadata.dart';
+
 class PublishedEntry {
   final String id;
   final String userId;
@@ -11,6 +13,8 @@ class PublishedEntry {
   final String? headerImage;
   final String? headerImageRatio;
   final String? category;
+  final LiteraryForm literaryForm;
+  final DateTime? entryDate;
   int clapCount;
   int commentCount;
   final DateTime createdAt;
@@ -29,6 +33,8 @@ class PublishedEntry {
     this.headerImage,
     this.headerImageRatio,
     this.category,
+    this.literaryForm = LiteraryForm.freeform,
+    this.entryDate,
     this.clapCount = 0,
     this.commentCount = 0,
     DateTime? createdAt,
@@ -59,38 +65,42 @@ class PublishedEntry {
   }
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'user_id': userId,
-        'title': title,
-        'content': content,
-        'blocks_json': blocksJson,
-        'is_anonymous': isAnonymous,
-        'display_name': isAnonymous ? null : displayName,
-        'header_image': headerImage,
-        'header_image_ratio': headerImageRatio,
-        'category': category,
-        'clap_count': clapCount,
-        'comment_count': commentCount,
-        'created_at': createdAt.toIso8601String(),
-        'profile_image_url': authorImageUrl,
-      };
+    'id': id,
+    'user_id': userId,
+    'title': title,
+    'content': content,
+    'blocks_json': blocksJson,
+    'is_anonymous': isAnonymous,
+    'display_name': isAnonymous ? null : displayName,
+    'header_image': headerImage,
+    'header_image_ratio': headerImageRatio,
+    'category': category,
+    'literary_form': literaryForm.name,
+      'entry_date': entryDate?.toIso8601String(),
+    'clap_count': clapCount,
+    'comment_count': commentCount,
+    'created_at': createdAt.toIso8601String(),
+    'profile_image_url': authorImageUrl,
+  };
 
   factory PublishedEntry.fromMap(Map<String, dynamic> map) => PublishedEntry(
-        id: map['id'] as String,
-        userId: map['user_id'].toString(),
-        title: map['title'] as String? ?? '',
-        content: map['content'] as String? ?? '',
-        blocksJson: map['blocks_json'] as String?,
-        isAnonymous: map['is_anonymous'] as bool? ?? false,
-        displayName: map['display_name'] as String?,
-        headerImage: map['header_image'] as String?,
-        headerImageRatio: map['header_image_ratio'] as String?,
-        category: map['category'] as String?,
-        clapCount: (map['clap_count'] as int?) ?? 0,
-        commentCount: (map['comment_count'] as int?) ?? 0,
-        createdAt: map['created_at'] != null
-            ? DateTime.parse(map['created_at'] as String)
-            : DateTime.now(),
-        authorImageUrl: map['profile_image_url'] as String?,
-      );
+    id: map['id'] as String,
+    userId: map['user_id'].toString(),
+    title: map['title'] as String? ?? '',
+    content: map['content'] as String? ?? '',
+    blocksJson: map['blocks_json'] as String?,
+    isAnonymous: map['is_anonymous'] as bool? ?? false,
+    displayName: map['display_name'] as String?,
+    headerImage: map['header_image'] as String?,
+    headerImageRatio: map['header_image_ratio'] as String?,
+    category: map['category'] as String?,
+    literaryForm: LiteraryForm.fromName(map['literary_form']),
+      entryDate: DateTime.tryParse(map['entry_date'] as String? ?? ''),
+    clapCount: (map['clap_count'] as int?) ?? 0,
+    commentCount: (map['comment_count'] as int?) ?? 0,
+    createdAt: map['created_at'] != null
+        ? DateTime.parse(map['created_at'] as String)
+        : DateTime.now(),
+    authorImageUrl: map['profile_image_url'] as String?,
+  );
 }

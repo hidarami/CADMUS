@@ -12,7 +12,7 @@ import 'blocked_people_screen.dart';
 import 'settings_section.dart';
 
 import '../../widgets/backup_sheet.dart';
-import 'fonts_screen.dart';
+import 'appearance_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -74,29 +74,26 @@ class SettingsScreen extends StatelessWidget {
 
               const SliverToBoxAdapter(child: SizedBox(height: 20)),
               SliverToBoxAdapter(
-                  child: SettingsSection(
-                label: 'APPEARANCE',
-                isDark: isDark,
-                bg: bg,
-                children: [
-                  SettingsToggleTile(
-                      icon: Icons.dark_mode_outlined,
-                      label: 'Dark mode',
-                      description: 'White text on a black page.',
-                      value: isDark,
-                      isDark: isDark,
-                      bg: bg,
-                      onChanged: (v) => appState.setDarkMode(v)),
-                  SettingsNavTile(
+                child: SettingsSection(
+                  label: 'APPEARANCE',
+                  isDark: isDark,
+                  bg: bg,
+                  children: [
+                    SettingsNavTile(
                       icon: Icons.text_fields_rounded,
-                      label: 'Reading font',
-                      description: 'Choose a typeface for your pieces.',
+                      label: 'Appearance',
+                      description: 'Theme and reading preferences.',
                       isDark: isDark,
                       bg: bg,
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const FontsScreen()))),
-                ],
-              )),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const AppearanceScreen(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SliverToBoxAdapter(child: SizedBox(height: 20)),
               SliverToBoxAdapter(
                   child: SettingsSection(

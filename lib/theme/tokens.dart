@@ -36,4 +36,27 @@ class Tokens {
   static const double typeTitle = 17;
   static const double typeHeadline = 24;
   static const double typeDisplay = 34;
+
+  static const double screenMargin = 24;
+  static const double sectionSpacing = 32;
+  static const double relatedSpacing = 8;
+  static const double titleDescriptionSpacing = 6;
+  static const double minimumControlSize = 48;
+  static const double iconSize = 24;
+  static const double dividerWidth = 1;
+
+  static const double screenHeading = 36;
+  static const double pieceTitle = 32;
+  static const double feedTitle = 22;
+  static const double literaryBody = 19;
+  static const double literaryLineHeight = 1.65;
+  static const double interfaceLabel = 14;
+  static const double metadata = 12;
+  static const double uppercaseLabel = 10;
+  static const double uppercaseTracking = 2;
+
+  static const double secondaryOpacity = 0.70;
+  static const double metadataOpacity = 0.55;
+  static const double borderOpacity = 0.12;
+  static const double surfaceOpacity = 0.05;
 }

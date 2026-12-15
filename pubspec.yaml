@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  archive: ^4.0.9
   provider: ^6.1.2
   sqflite: ^2.3.3+1
   path: ^1.9.0
@@ -42,6 +43,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/crimson_pro/
 
 flutter_launcher_icons:
   android: true

@@ -2,15 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/entry.dart';
+import '../../models/document_metadata.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/motion.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/tokens.dart';
 import '../../widgets/shared_widgets.dart';
 import '../editor/editor_canvas.dart';
 import '../../models/editor_block.dart';
 import 'package:provider/provider.dart';
 import '../../providers/app_state.dart';
 import '../community/reflection_viewer.dart' show ReflectionViewer;
+import 'entry_header_image.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ENTRY CONTENT
@@ -35,40 +38,91 @@ class EntryContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final textColor = isDark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = isDark ? AppColors.mutedDark : AppColors.mutedLight;
+    final settings = context.watch<AppState>();
+    final form = entry.document.form;
+    final date = entry.document.entryDate ?? entry.createdAt;
+    final journal = form == LiteraryForm.journal || form == LiteraryForm.diary;
+    final article = form == LiteraryForm.article || form == LiteraryForm.essay;
+    final blocks = deserializeBlocks(entry.blocksJson ?? '');
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(horizontal: settings.readingMargin),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 28),
+          if (journal)
+            Text(
+              DateFormat('EEEE').format(date),
+              style: AppTypography.storyTitle(textColor),
+            ),
+          if (article || form == LiteraryForm.diary)
+            Text(
+              form == LiteraryForm.diary
+                  ? 'PRIVATE DIARY'
+                  : form.label.toUpperCase(),
+              style: TextStyle(
+                fontSize: Tokens.uppercaseLabel,
+                letterSpacing: Tokens.uppercaseTracking,
+                color: mutedColor,
+              ),
+            ),
 
           // ── Title (optional: a piece can simply begin) ─────────────────
           if (entry.title.trim().isNotEmpty) ...[
-            Text(
-              entry.title,
-              style: AppTypography.entryTitle(textColor),
-              textAlign: TextAlign.left,
+            SizedBox(
+              width: double.infinity,
+              child: Text(
+                entry.title,
+                style: AppTypography.entryTitle(textColor).copyWith(
+                  fontSize: journal
+                      ? 24
+                      : article
+                      ? 34
+                      : Tokens.pieceTitle,
+                ),
+                textAlign: form == LiteraryForm.poetry
+                    ? TextAlign.center
+                    : TextAlign.left,
+              ),
             ),
             const SizedBox(height: 10),
           ],
 
           // ── Date ───────────────────────────────────────────────────────
-          Text(
-            DateFormat('EEEE, MMMM d, yyyy • h:mm a').format(entry.createdAt),
-            style: AppTypography.entryDate(mutedColor),
-          ),
+          if (form != LiteraryForm.freeform || entry.document.entryDate != null)
+            Align(
+              alignment: form == LiteraryForm.letter
+                  ? AlignmentDirectional.centerEnd
+                  : AlignmentDirectional.centerStart,
+              child: Text(
+                DateFormat(journal ? 'MMMM d, yyyy' : 'EEEE, MMMM d, yyyy')
+                    .format(date),
+                style: AppTypography.entryDate(mutedColor),
+              ),
+            ),
+          if (article && entry.hasHeaderImage) ...[
+            const SizedBox(height: Tokens.space24),
+            EntryHeaderImage(
+              path: entry.headerImage!,
+              ratio: entry.headerImageRatio,
+              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+            ),
+          ],
 
           const PageRule(),
           const SizedBox(height: 20),
 
           // ── Body: blocks (new) or markdown (legacy) ────────────────────
-          if (entry.blocksJson != null && entry.blocksJson!.isNotEmpty)
+          if (blocks.isNotEmpty)
             BlocksReadView(
-              blocks: deserializeBlocks(entry.blocksJson!),
+              blocks: blocks,
               isDark: isDark,
               textAlignment: entry.textAlignment,
-              fontName: context.watch<AppState>().preferredFont,
+              fontName: settings.preferredFont,
+              fontScale: settings.readingSize / Tokens.literaryBody,
+              lineHeight: settings.readingLineHeight,
+              form: form,
               onTapInspirationReflection: (id) =>
                   ReflectionViewer.openById(context, id),
             )

@@ -10,6 +10,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../models/published_entry.dart';
+import '../../models/editor_block.dart';
+import '../../models/literary_content.dart';
+import '../literary_text_span.dart';
 import '../../services/cloudflare_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/motion.dart';
@@ -41,12 +44,17 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
   final _previewKeys = List.generate(4, (_) => GlobalKey());
   bool _copied = false;
   late TextEditingController _quoteTextCtrl;
-  int _quoteAspect = 0; // 0 = 1:1 square, 1 = 3:4 portrait
+  int _aspect = 0;
+  late String _initialExcerpt;
 
   @override
   void initState() {
     super.initState();
-    _quoteTextCtrl = TextEditingController(text: widget.entry.preview(300));
+    _initialExcerpt = _excerptBlocks(
+      widget.entry,
+      300,
+    ).map((block) => block.text).join('\n\n');
+    _quoteTextCtrl = TextEditingController(text: _initialExcerpt);
   }
 
   @override
@@ -70,6 +78,9 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
   }
 
   Widget _buildCard(int index) {
+    final edited = _quoteTextCtrl.text == _initialExcerpt
+        ? null
+        : _quoteTextCtrl.text;
     switch (index) {
       case 0:
         return _EditorialShareCard(
@@ -79,15 +90,17 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
             entry: widget.entry, profileImagePath: widget.profileImagePath);
       case 2:
         return _QuoteShareCard(
-            entry: widget.entry,
-            profileImagePath: widget.profileImagePath,
-            customText: _quoteTextCtrl.text,
-            isSquare: _quoteAspect == 0);
+          entry: widget.entry,
+          profileImagePath: widget.profileImagePath,
+          customText: edited,
+          isSquare: _aspect == 0,
+        );
       default:
         return _PaperShareCard(
-            entry: widget.entry,
-            profileImagePath: widget.profileImagePath,
-            customText: _quoteTextCtrl.text);
+          entry: widget.entry,
+          profileImagePath: widget.profileImagePath,
+          customText: edited,
+        );
     }
   }
 
@@ -223,12 +236,7 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
                       itemCount: 4,
                       onPageChanged: (i) => setState(() => _selected = i),
                       itemBuilder: (context, index) {
-                        final height = [
-                          224.0,
-                          252.0,
-                          _quoteAspect == 0 ? 360.0 : 480.0,
-                          540.0
-                        ][index];
+                        final height = [360.0, 480.0, 640.0][_aspect];
                         return Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20),
                           child: FittedBox(
@@ -254,13 +262,12 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
                   ),
                   const SizedBox(height: 14),
 
-                  if (_selected == 2)
-                    Padding(
+                  Padding(
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
                       child: SpringSegmentedControl(
-                        labels: const ['Square  1:1', 'Portrait  3:4'],
-                        index: _quoteAspect,
-                        onChanged: (i) => setState(() => _quoteAspect = i),
+                        labels: const ['1:1', '3:4', '9:16'],
+                        index: _aspect,
+                        onChanged: (i) => setState(() => _aspect = i),
                       ),
                     ),
 
@@ -366,36 +373,12 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
                             ),
                           ),
                         ),
-                        if (_link.isNotEmpty) ...[
-                          const SizedBox(width: 10),
-                          Pressable(
-                            onTap: _link.isEmpty ? null : _copyLink,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 18, vertical: 14),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                    color:
-                                        AppColors.ink.withValues(alpha: 0.3)),
-                              ),
-                              child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.link_rounded,
-                                        size: 16,
-                                        color: AppColors.ink
-                                            .withValues(alpha: 0.7)),
-                                    const SizedBox(width: 6),
-                                    Text(_copied ? 'Copied' : 'Copy link',
-                                        style: GoogleFonts.inter(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.ink)),
-                                  ]),
-                            ),
-                          ),
-                        ],
+                        const SizedBox(width: 10),
+                        OutlinedButton.icon(
+                          onPressed: _link.isEmpty || _sharing ? null : _copyLink,
+                          icon: const Icon(Icons.link_rounded, size: 16),
+                          label: Text(_copied ? 'Copied' : 'Copy link'),
+                        ),
                       ],
                     ),
                   ),
@@ -487,13 +470,14 @@ class _EditorialShareCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Expanded(
-                    child: Text(
-                      entry.preview(100),
+                    child: _ShareExcerpt(
+                      entry: entry,
+                      limit: 100,
                       style: GoogleFonts.inter(
-                          fontSize: 9,
-                          color: AppColors.black.withValues(alpha: 0.58),
-                          height: 1.55),
-                      overflow: TextOverflow.fade,
+                        fontSize: 9,
+                        color: AppColors.black.withValues(alpha: 0.58),
+                        height: 1.55,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -634,13 +618,15 @@ class _MagazineShareCard extends StatelessWidget {
               ),
               if (entry.content.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text(entry.preview(120),
-                    style: GoogleFonts.inter(
-                        fontSize: 9.5,
-                        color: Colors.white.withValues(alpha: 0.88),
-                        height: 1.45),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis),
+                _ShareExcerpt(
+                  entry: entry,
+                  limit: 120,
+                  style: GoogleFonts.inter(
+                    fontSize: 9.5,
+                    color: Colors.white.withValues(alpha: 0.88),
+                    height: 1.45,
+                  ),
+                ),
               ],
               const SizedBox(height: 8),
               Text('${entry.authorLabel} · $date · $readTime',
@@ -660,41 +646,107 @@ class _MagazineShareCard extends StatelessWidget {
   }
 }
 
-// ── Auto-fit text: reduces font size until text fits the given constraints ────
+List<TextBlock> _excerptBlocks(PublishedEntry entry, int limit) {
+  final source = entry.blocksJson == null
+      ? const <TextBlock>[]
+      : deserializeBlocks(entry.blocksJson!).whereType<TextBlock>();
+  final excerpts = <TextBlock>[];
+  var remaining = limit;
+  for (final block in source) {
+    if (block.text.isEmpty) continue;
+    final segment = block.text.characters.take(remaining).toString();
+    excerpts.add(block.copyWith(text: segment));
+    remaining -= segment.characters.length;
+    if (remaining == 0) break;
+  }
+  if (excerpts.isEmpty) {
+    excerpts.add(TextBlock(id: entry.id, text: entry.preview(limit)));
+  }
+  return excerpts;
+}
 
-class _AutoFitText extends StatelessWidget {
-  final String text;
-  final TextStyle baseStyle;
-  final BoxConstraints constraints;
-
-  const _AutoFitText({
-    required this.text,
-    required this.baseStyle,
-    required this.constraints,
+class _ShareExcerpt extends StatelessWidget {
+  const _ShareExcerpt({
+    required this.entry,
+    required this.limit,
+    required this.style,
+    this.customText,
   });
+
+  final PublishedEntry entry;
+  final int limit;
+  final TextStyle style;
+  final String? customText;
 
   @override
   Widget build(BuildContext context) {
-    if (constraints.maxHeight.isInfinite || constraints.maxWidth.isInfinite) {
-      return Text(text, style: baseStyle);
-    }
-    double fontSize = baseStyle.fontSize ?? 14.0;
-    const double minFontSize = 7.0;
-    TextStyle style = baseStyle;
-    while (fontSize > minFontSize) {
-      final tp = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: ui.TextDirection.ltr,
-        maxLines: null,
-      )..layout(maxWidth: constraints.maxWidth);
-      final fits = tp.height <= constraints.maxHeight;
-      tp.dispose();
-      if (fits) break;
-      fontSize -= 0.5;
-      style = baseStyle.copyWith(fontSize: fontSize);
-    }
-    return Text(text, style: style);
+    final custom = customText;
+    final blocks = custom == null
+        ? _excerptBlocks(entry, limit)
+        : [TextBlock(id: entry.id, text: custom)];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final direction = Directionality.of(context);
+        final maxHeight = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : 54.0;
+        var size = style.fontSize ?? 14;
+        var fitted = style;
+        while (size > 7) {
+          var height = 0.0;
+          for (final block in blocks) {
+            final painter = TextPainter(
+              text: literaryTextSpan(block, fitted),
+              textDirection: direction,
+            )..layout(maxWidth: constraints.maxWidth);
+            height += painter.height + _spacing(block);
+            painter.dispose();
+          }
+          if (height <= maxHeight) break;
+          size -= 0.5;
+          fitted = style.copyWith(fontSize: size);
+        }
+        return SizedBox(
+          height: maxHeight,
+          child: ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.topLeft,
+              minHeight: 0,
+              maxHeight: double.infinity,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final block in blocks)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: _spacing(block)),
+                      child: Text.rich(
+                        literaryTextSpan(block, fitted),
+                        textAlign: _alignment(block),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
+
+  double _spacing(TextBlock block) => switch (block.type) {
+    BlockType.verse => 0,
+    BlockType.stanza => 10,
+    _ => 5,
+  };
+
+  TextAlign _alignment(TextBlock block) =>
+      switch (literaryAlignment(block, entry.literaryForm)) {
+        'center' => TextAlign.center,
+        'right' => TextAlign.right,
+        'justify' => TextAlign.justify,
+        _ => TextAlign.left,
+      };
 }
 
 // ── Card 3: Quote Story — dark, 1:1 or 3:4, auto-sizing text ─────────────────
@@ -714,10 +766,6 @@ class _QuoteShareCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final quote = (customText?.trim().isNotEmpty == true)
-        ? customText!
-        : entry.preview(240);
-
     return Container(
       color: AppColors.black,
       padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
@@ -736,14 +784,14 @@ class _QuoteShareCard extends StatelessWidget {
           const SizedBox(height: 6),
           // Auto-sized quote text
           Expanded(
-            child: LayoutBuilder(
-              builder: (ctx, constraints) => _AutoFitText(
-                text: quote,
-                baseStyle: GoogleFonts.crimsonPro(
-                    fontSize: isSquare ? 23 : 26,
-                    color: AppColors.white,
-                    height: 1.75),
-                constraints: constraints,
+            child: _ShareExcerpt(
+              entry: entry,
+              limit: 300,
+              customText: customText,
+              style: GoogleFonts.crimsonPro(
+                fontSize: isSquare ? 23 : 26,
+                color: AppColors.white,
+                height: 1.75,
               ),
             ),
           ),
@@ -784,10 +832,6 @@ class _PaperShareCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bodyText = (customText?.trim().isNotEmpty == true)
-        ? customText!
-        : entry.preview(200);
-
     return Container(
       color: AppColors.white,
       padding: const EdgeInsets.all(20),
@@ -821,14 +865,14 @@ class _PaperShareCard extends StatelessWidget {
           const SizedBox(height: 12),
           // Auto-sized body text to fill remaining card space
           Expanded(
-            child: LayoutBuilder(
-              builder: (ctx, constraints) => _AutoFitText(
-                text: bodyText,
-                baseStyle: GoogleFonts.crimsonPro(
-                    fontSize: 19,
-                    color: AppColors.black.withValues(alpha: 0.8),
-                    height: 1.65),
-                constraints: constraints,
+            child: _ShareExcerpt(
+              entry: entry,
+              limit: 300,
+              customText: customText,
+              style: GoogleFonts.crimsonPro(
+                fontSize: 19,
+                color: AppColors.black.withValues(alpha: 0.8),
+                height: 1.65,
               ),
             ),
           ),

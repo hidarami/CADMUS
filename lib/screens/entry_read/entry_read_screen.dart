@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/entry.dart';
+import '../../models/document_metadata.dart';
 import '../../providers/app_state.dart';
 import '../../providers/palette_state.dart';
 import '../../theme/app_colors.dart';
@@ -24,6 +25,7 @@ import '../../models/community_comment.dart';
 import '../../providers/community_state.dart';
 import 'entry_header_image.dart';
 import 'entry_content.dart';
+import 'reading_controls.dart';
 import 'entry_footer.dart';
 import '../../widgets/action_pill.dart';
 
@@ -56,6 +58,8 @@ class EntryReadScreen extends StatefulWidget {
 
 class _EntryReadScreenState extends State<EntryReadScreen> {
   late Entry _entry;
+  final _readingControls = ReadingControls();
+  final _scrollController = ScrollController();
 
   // Swipe exit is velocity-based — no tracking state needed
 
@@ -63,11 +67,27 @@ class _EntryReadScreenState extends State<EntryReadScreen> {
   void initState() {
     super.initState();
     _entry = widget.entry;
+    _scrollController.addListener(_trackScroll);
 
     // If called from "Add Entry", jump straight to editor
     if (widget.openEditorImmediately) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openEditor());
     }
+  }
+
+  void _trackScroll() {
+    _readingControls.updateOffset(
+      _scrollController.offset
+          .clamp(0.0, _scrollController.position.maxScrollExtent)
+          .toDouble(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _readingControls.dispose();
+    super.dispose();
   }
 
   // ── Navigation ─────────────────────────────────────────────────────────────
@@ -85,6 +105,9 @@ class _EntryReadScreenState extends State<EntryReadScreen> {
       setState(() => _entry = result);
       // Also refresh the story panel list
       appState.refreshEntries();
+    } else if (mounted &&
+        !appState.pieces.any((piece) => piece.id == _entry.id)) {
+      Navigator.of(context).maybePop();
     }
   }
 
@@ -113,14 +136,21 @@ class _EntryReadScreenState extends State<EntryReadScreen> {
           GestureDetector(
             onHorizontalDragEnd: _handleSwipeExit,
             onLongPress: _handleLongPress,
+            onTap: _readingControls.reveal,
             behavior: HitTestBehavior.translucent,
-            child: _ReadContent(entry: _entry, isDark: dark),
+            child: _ReadContent(
+              entry: _entry,
+              isDark: dark,
+              controller: _scrollController,
+            ),
           ),
           Positioned(
             top: MediaQuery.paddingOf(context).top + 6,
             left: 14,
             right: 14,
-            child: Row(
+            child: ReadingControlsFade(
+              controls: _readingControls,
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   IconButton.filled(
@@ -128,15 +158,20 @@ class _EntryReadScreenState extends State<EntryReadScreen> {
                       onPressed: () => Navigator.of(context).maybePop(),
                       icon: const Icon(Icons.arrow_back_rounded, size: 20)),
                   IconButton.filled(
-                      tooltip: 'Edit piece',
-                      onPressed: _openEditor,
-                      icon: const Icon(Icons.edit_outlined, size: 19)),
-                ]),
+                    tooltip: 'Edit piece',
+                    onPressed: _openEditor,
+                    icon: const Icon(Icons.edit_outlined, size: 19),
+                  ),
+                ],
+              ),
+            ),
           ),
           _PublishedStatsPill(
-              key: ValueKey(_entry.updatedAt),
-              entryId: _entry.id,
-              entry: _entry),
+            key: ValueKey(_entry.updatedAt),
+            entryId: _entry.id,
+            entry: _entry,
+            controls: _readingControls,
+          ),
         ],
       ),
     );
@@ -154,19 +189,29 @@ class _ReadContent extends StatelessWidget {
   final Entry entry;
   final bool isDark;
 
-  const _ReadContent({required this.entry, required this.isDark});
+  final ScrollController controller;
+
+  const _ReadContent({
+    required this.entry,
+    required this.isDark,
+    required this.controller,
+  });
 
   @override
   Widget build(BuildContext context) {
     final topPadding = MediaQuery.of(context).padding.top;
+    final form = entry.document.form;
+    final coverBelowMetadata =
+        form == LiteraryForm.article || form == LiteraryForm.essay;
 
     return CustomScrollView(
+      controller: controller,
       // Clamping physics — no bouncing/overscroll; scroll stays locked at edges.
       physics: const ClampingScrollPhysics(),
       slivers: [
         // ── Header image FIRST (before title) — CRITICAL ─────────────────
         // Rendered full-bleed at the very top when present (no spacer above).
-        if (entry.hasHeaderImage)
+        if (entry.hasHeaderImage && !coverBelowMetadata)
           SliverToBoxAdapter(
             child: ReadingCover(
                 child: EntryHeaderImage(
@@ -214,8 +259,13 @@ class _ReadContent extends StatelessWidget {
 class _PublishedStatsPill extends StatefulWidget {
   final String entryId;
   final Entry entry;
-  const _PublishedStatsPill(
-      {super.key, required this.entryId, required this.entry});
+  final ReadingControls controls;
+  const _PublishedStatsPill({
+    super.key,
+    required this.entryId,
+    required this.entry,
+    required this.controls,
+  });
 
   @override
   State<_PublishedStatsPill> createState() => _PublishedStatsPillState();
@@ -288,6 +338,7 @@ class _PublishedStatsPillState extends State<_PublishedStatsPill> {
           title: widget.entry.title,
           content: widget.entry.content,
           blocksJson: widget.entry.blocksJson,
+          literaryForm: widget.entry.document.form,
           headerImage: widget.entry.headerImage,
           displayName: ctx.read<CommunityState>().profileDisplayName,
         );
@@ -329,11 +380,14 @@ class _PublishedStatsPillState extends State<_PublishedStatsPill> {
       return Positioned(
         bottom: bottomPad + 28,
         right: 20,
-        child: IconButton.filled(
-          tooltip: 'Share piece',
-          onPressed: () => _openShareSheet(context),
-          icon: const Icon(Icons.ios_share_outlined, size: 20),
-          style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+        child: ReadingControlsFade(
+          controls: widget.controls,
+          child: IconButton.filled(
+            tooltip: 'Share piece',
+            onPressed: () => _openShareSheet(context),
+            icon: const Icon(Icons.ios_share_outlined, size: 20),
+            style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+          ),
         ),
       );
     }
@@ -342,14 +396,18 @@ class _PublishedStatsPillState extends State<_PublishedStatsPill> {
       bottom: bottomPad + 28,
       left: 0,
       right: 0,
-      child: Center(
-        child: ActionPill(
-          hasClapped: _hasClapped,
-          onClap: () => _handleClap(context),
-          onRespond:
-              _writeBackData != null ? () => _showReplies(context) : null,
-          onWriteBack: null,
-          onShare: () => _openShareSheet(context),
+      child: ReadingControlsFade(
+        controls: widget.controls,
+        child: Center(
+          child: ActionPill(
+            hasClapped: _hasClapped,
+            onClap: () => _handleClap(context),
+            onRespond: _writeBackData != null
+                ? () => _showReplies(context)
+                : null,
+            onWriteBack: null,
+            onShare: () => _openShareSheet(context),
+          ),
         ),
       ),
     );

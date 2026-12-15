@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:uuid/uuid.dart';
 
+import 'document_metadata.dart';
+
 /// A single image embedded inside entry body content.
 /// [position] is the character offset in [Entry.content]
 /// where the image should appear when rendering.
@@ -38,6 +40,10 @@ class Entry {
   bool isDeleted;
   String? blocksJson; // Block-based content (new format)
   String textAlignment; // 'justify', 'left', or 'center'
+  final DocumentMetadata document;
+
+  // Local pieces are private drafts. A Reader publication is a separate snapshot.
+  bool get hasKnownPublication => document.publishedRevision != null;
 
   Entry({
     String? id,
@@ -54,10 +60,11 @@ class Entry {
     this.isDeleted = false,
     this.blocksJson,
     this.textAlignment = 'left',
-  })  : id = id ?? const Uuid().v4(),
-        createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now(),
-        images = images ?? [];
+    this.document = const DocumentMetadata(),
+  }) : id = id ?? const Uuid().v4(),
+       createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now(),
+       images = images ?? [];
 
   Map<String, dynamic> toMap() {
     return {
@@ -75,6 +82,7 @@ class Entry {
       'isDeleted': isDeleted ? 1 : 0,
       'blocksJson': blocksJson,
       'textAlignment': textAlignment,
+      'documentMetadata': document.encode(),
     };
   }
 
@@ -116,6 +124,7 @@ class Entry {
       isDeleted: map['isDeleted'] == 1 || map['isDeleted'] == true,
       blocksJson: map['blocksJson'] as String?,
       textAlignment: map['textAlignment'] as String? ?? 'left',
+      document: DocumentMetadata.decode(map['documentMetadata']),
     );
   }
 
@@ -135,6 +144,7 @@ class Entry {
     String? blocksJson,
     bool clearBlocksJson = false,
     String? textAlignment,
+    DocumentMetadata? document,
   }) {
     return Entry(
       id: id,
@@ -151,6 +161,7 @@ class Entry {
       isDeleted: isDeleted ?? this.isDeleted,
       blocksJson: clearBlocksJson ? null : (blocksJson ?? this.blocksJson),
       textAlignment: textAlignment ?? this.textAlignment,
+      document: document ?? this.document,
     );
   }
 
@@ -164,13 +175,22 @@ class Entry {
         .replaceAll(RegExp(r'\*|_'), '')
         .replaceAll(RegExp(r'`{1,3}'), '')
         .replaceAll(RegExp(r'>\s'), '')
-        .replaceAll(RegExp(r'\[([^\]]+)\]\([^)]+\)'), r'$1')
+        .replaceAllMapped(
+          RegExp(r'\[([^\]]+)\]\([^)]+\)'),
+          (match) => match[1]!,
+        )
         .trim();
     return plain.length > length ? '${plain.substring(0, length)}…' : plain;
   }
 
   /// Returns a plain-text preview (no markdown syntax), max [length] chars.
-  String preview([int length = 120]) => _plain(content, length);
+  String preview([int length = 120]) => _previewText(content, length);
+
+  String _previewText(String value, int length) {
+    if (blocksJson == null || blocksJson!.isEmpty) return _plain(value, length);
+    final text = value.trim();
+    return text.length > length ? '${text.substring(0, length)}…' : text;
+  }
 
   /// The title to show in lists and cards. A title is optional: when the
   /// writer didn't give one, the first line of the piece stands in for it.
@@ -178,7 +198,7 @@ class Entry {
     final t = title.trim();
     if (t.isNotEmpty) return t;
     for (final line in content.split('\n')) {
-      final clean = _plain(line, 60);
+      final clean = _previewText(line, 60);
       if (clean.isNotEmpty) return clean;
     }
     return 'Untitled';
@@ -191,7 +211,7 @@ class Entry {
     final lines = content.split('\n');
     final first = lines.indexWhere((l) => l.trim().isNotEmpty);
     if (first == -1) return '';
-    return _plain(lines.skip(first + 1).join('\n'), length);
+    return _previewText(lines.skip(first + 1).join('\n'), length);
   }
 
   bool get hasImages => images.isNotEmpty;

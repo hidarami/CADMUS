@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS published_entries (
   header_image TEXT,
   header_image_ratio TEXT,
   category TEXT,
+  literary_form TEXT NOT NULL DEFAULT 'freeform',
+  entry_date TEXT,
   profile_image_url TEXT,
   is_hidden INTEGER NOT NULL DEFAULT 0
 );

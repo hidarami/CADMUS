@@ -1,5 +1,21 @@
 import 'package:uuid/uuid.dart';
 
+enum CollectionType {
+  collection('Collection'),
+  novel('Novel'),
+  anthology('Anthology'),
+  journal('Journal'),
+  diary('Diary'),
+  series('Series');
+
+  const CollectionType(this.label);
+  final String label;
+
+  bool get isChronological => this == journal || this == diary;
+  bool get hasExplicitOrder =>
+      this == novel || this == anthology || this == series;
+}
+
 class Story {
   final String id;
   String title;
@@ -10,6 +26,8 @@ class Story {
   bool isDeleted;
   String? themeLock; // null=system, 'dark'=always dark, 'light'=always light
   String? coverImage; // local file path to cover art
+  final CollectionType type;
+  final bool manualOrder;
 
   Story({
     String? id,
@@ -21,9 +39,11 @@ class Story {
     this.isDeleted = false,
     this.themeLock,
     this.coverImage,
-  })  : id = id ?? const Uuid().v4(),
-        createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now();
+    this.type = CollectionType.collection,
+    this.manualOrder = false,
+  }) : id = id ?? const Uuid().v4(),
+       createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now();
 
   Map<String, dynamic> toMap() {
     return {
@@ -36,6 +56,8 @@ class Story {
       'isDeleted': isDeleted ? 1 : 0,
       'themeLock': themeLock,
       'coverImage': coverImage,
+      'collectionType': type.name,
+      'manualOrder': manualOrder ? 1 : 0,
     };
   }
 
@@ -53,6 +75,11 @@ class Story {
       isDeleted: map['isDeleted'] == 1 || map['isDeleted'] == true,
       themeLock: map['themeLock'] as String?,
       coverImage: map['coverImage'] as String?,
+      type: CollectionType.values.firstWhere(
+        (value) => value.name == map['collectionType'],
+        orElse: () => CollectionType.collection,
+      ),
+      manualOrder: map['manualOrder'] == 1,
     );
   }
 
@@ -66,6 +93,8 @@ class Story {
     bool clearThemeLock = false,
     String? coverImage,
     bool clearCoverImage = false,
+    CollectionType? type,
+    bool? manualOrder,
   }) {
     return Story(
       id: id,
@@ -77,6 +106,8 @@ class Story {
       isDeleted: isDeleted ?? this.isDeleted,
       themeLock: clearThemeLock ? null : (themeLock ?? this.themeLock),
       coverImage: clearCoverImage ? null : (coverImage ?? this.coverImage),
+      type: type ?? this.type,
+      manualOrder: manualOrder ?? this.manualOrder,
     );
   }
 }

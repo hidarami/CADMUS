@@ -12,7 +12,7 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static Database? _db;
-  static const int _version = 10;
+  static const int _version = 11;
   static const String _dbName = 'flow.db';
 
   Future<Database> get database async {
@@ -57,7 +57,9 @@ class DatabaseHelper {
         isLocked INTEGER NOT NULL DEFAULT 0,
         isDeleted INTEGER NOT NULL DEFAULT 0,
         themeLock TEXT,
-        coverImage TEXT
+        coverImage TEXT,
+        collectionType TEXT NOT NULL DEFAULT 'collection',
+        manualOrder INTEGER NOT NULL DEFAULT 0
       )
     ''');
   }
@@ -79,6 +81,7 @@ class DatabaseHelper {
         isDeleted INTEGER NOT NULL DEFAULT 0,
         blocks_json TEXT,
         textAlignment TEXT NOT NULL DEFAULT 'left',
+        documentMetadata TEXT NOT NULL DEFAULT '{}',
         FOREIGN KEY (storyId) REFERENCES stories (id) ON DELETE SET NULL
       )
     ''');
@@ -116,14 +119,16 @@ class DatabaseHelper {
       // Add header image ratio column for aspect ratio support
       await db.execute('ALTER TABLE entries ADD COLUMN headerImageRatio TEXT');
     }
-    if (oldVersion < 5) {
+    // Earlier releases created different story schemas depending on whether
+    // the database was created fresh or upgraded. Inspect the actual columns.
+    final storyColumns = await db.rawQuery('PRAGMA table_info(stories)');
+    final storyColumnNames = storyColumns
+        .map((column) => column['name'])
+        .toSet();
+    if (!storyColumnNames.contains('themeLock')) {
       await db.execute('ALTER TABLE stories ADD COLUMN themeLock TEXT');
     }
-    if (oldVersion < 6) {
-      await db.execute('ALTER TABLE stories ADD COLUMN coverImage TEXT');
-    }
-    if (oldVersion < 7) {
-      // Safety check: ensure coverImage column exists
+    if (!storyColumnNames.contains('coverImage')) {
       await db.execute('ALTER TABLE stories ADD COLUMN coverImage TEXT');
     }
     if (oldVersion < 8) {
@@ -136,6 +141,19 @@ class DatabaseHelper {
     }
     if (oldVersion < 10) {
       await _makeStoryIdOptional(db);
+    }
+    if (oldVersion < 11) {
+      // Leave original body, images, and revision snapshots byte-for-byte
+      // intact. Rows created by earlier versions read as Freeform.
+      await db.execute(
+        "ALTER TABLE entries ADD COLUMN documentMetadata TEXT NOT NULL DEFAULT '{}'",
+      );
+      await db.execute(
+        "ALTER TABLE stories ADD COLUMN collectionType TEXT NOT NULL DEFAULT 'collection'",
+      );
+      await db.execute(
+        'ALTER TABLE stories ADD COLUMN manualOrder INTEGER NOT NULL DEFAULT 0',
+      );
     }
   }
 

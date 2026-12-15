@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../providers/palette_state.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/motion.dart';
+import '../../theme/tokens.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
 // SETTINGS SECTION — groups tiles under a label header
@@ -27,10 +28,6 @@ class SettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mutedColor = AppColors.readableMuted(bg);
-    final cardBg = isDark
-        ? Colors.white.withValues(alpha: 0.04)
-        : Colors.black.withValues(alpha: 0.03);
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
@@ -50,33 +47,16 @@ class SettingsSection extends StatelessWidget {
             ),
           ),
 
-          // Grouped card
-          Container(
-            decoration: ShapeDecoration(
-              color: cardBg,
-              shape: Squircle.border(16),
-            ),
-            child: Column(
-              children: children.asMap().entries.map((entry) {
-                final isLast = entry.key == children.length - 1;
-                return Column(
-                  children: [
-                    entry.value,
-                    if (!isLast)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Container(
-                          height: 0.5,
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.07)
-                              : Colors.black.withValues(alpha: 0.07),
-                        ),
-                      ),
-                  ],
-                );
-              }).toList(),
-            ),
-          ),
+          for (final (index, child) in children.indexed) ...[
+            child,
+            if (index < children.length - 1)
+              Divider(
+                height: Tokens.dividerWidth,
+                thickness: Tokens.dividerWidth,
+                color: AppColors.readableText(bg)
+                    .withValues(alpha: Tokens.borderOpacity),
+              ),
+          ],
         ],
       ),
     );

@@ -45,9 +45,8 @@ class MenuPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
-    // The menu is the inverse of the app: ink-coloured page, paper-coloured type.
-    final bg = AppColors.ink;
-    final fg = AppColors.paper;
+    final bg = Theme.of(context).scaffoldBackgroundColor;
+    final fg = Theme.of(context).colorScheme.onSurface;
     final muted = fg.withValues(alpha: 0.6);
     final signedIn = CloudflareService.instance.isAuthenticated;
     final top = MediaQuery.of(context).padding.top;

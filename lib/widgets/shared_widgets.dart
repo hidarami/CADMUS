@@ -82,9 +82,11 @@ class StoryCreateDialog extends StatefulWidget {
   static Future<({String title, String description, String? coverImage})?> show(
     BuildContext context,
   ) {
-    return showDialog<({String title, String description, String? coverImage})>(
+    return showModalBottomSheet<
+      ({String title, String description, String? coverImage})
+    >(
       context: context,
-      barrierDismissible: true,
+      isScrollControlled: true,
       builder: (_) => const StoryCreateDialog(),
     );
   }
@@ -130,14 +132,22 @@ class _StoryCreateDialogState extends State<StoryCreateDialog> {
     final textColor = dark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
 
-    return Dialog(
+    return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(24),
           children: [
-            Text('New collection', style: AppTypography.panelHeader(textColor)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'New collection',
+                style: AppTypography.storyTitle(textColor),
+              ),
+            ),
             const SizedBox(height: 20),
             TextField(
               controller: _titleController,
@@ -228,7 +238,12 @@ class CadmusMarkdownBody extends StatelessWidget {
     final accent = context.watch<PaletteState>().accentColor;
 
     // Use user's preferred body font
-    final bodyStyle = AppTypography.bodyTextFor(preferredFont, textColor);
+    final bodyStyle = AppTypography.bodyTextFor(
+      preferredFont,
+      textColor,
+      size: appState.readingSize,
+      height: appState.readingLineHeight,
+    );
 
     return MarkdownBody(
       data: _autoLinkify(data),

@@ -7,11 +7,16 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../models/editor_block.dart';
+import '../../models/document_metadata.dart';
+import '../../models/literary_content.dart';
 import '../../services/image_service.dart';
 import '../../services/permission_service.dart';
 import '../../theme/app_colors.dart';
 import 'rich_editor_controller.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/shared_widgets.dart';
+import '../../widgets/literary_text_span.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EDITOR CANVAS
@@ -106,6 +111,11 @@ class EditorCanvasState extends State<EditorCanvas> {
     _restoreFrom(deserializeBlocks(next));
   }
 
+  void restoreBlocks(List<EditorBlock> blocks) {
+    _pushHistory();
+    _restoreFrom(blocks);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -131,7 +141,7 @@ class EditorCanvasState extends State<EditorCanvas> {
           widget.isDark ? AppColors.textDark : AppColors.textLight;
       final ctrl = RichEditorController(
         text: block.text,
-        initialFormats: block.formats,
+        initialFormats: block.formats.map((format) => format.copy()).toList(),
         baseTextColor: textColor,
         baseFontSize: _fontSizeForType(block.type),
       );
@@ -156,6 +166,18 @@ class EditorCanvasState extends State<EditorCanvas> {
     final idx = _blocks.indexWhere((b) => b.id == blockId);
     if (idx == -1) return;
     final block = _blocks[idx] as TextBlock;
+    final formats = ctrl.formats;
+    if (block.text == ctrl.text &&
+        formats.length == block.formats.length &&
+        formats.indexed.every((item) {
+          final (index, format) = item;
+          final previous = block.formats[index];
+          return format.start == previous.start &&
+              format.end == previous.end &&
+              format.attrs == previous.attrs;
+        })) {
+      return;
+    }
 
     // Undo support for plain typing: snapshot once at the START of a
     // "typing burst" (the pre-change state), then wait for a pause before
@@ -179,7 +201,7 @@ class EditorCanvasState extends State<EditorCanvas> {
 
     _blocks[idx] = block.copyWith(
       text: ctrl.text,
-      formats: List.from(ctrl.formats),
+      formats: formats.map((format) => format.copy()).toList(),
     );
     widget.onBlocksChanged(_blocks);
   }
@@ -221,6 +243,8 @@ class EditorCanvasState extends State<EditorCanvas> {
   }
 
   void _convertMarkdownToBlocks(String blockId, String text) {
+    if (_controllers[blockId]?.text != text) return;
+    _pushHistory();
     final newBlocks = _parseMarkdownToBlocks(text);
     setState(() {
       final idx = _blocks.indexWhere((b) => b.id == blockId);
@@ -371,7 +395,7 @@ class EditorCanvasState extends State<EditorCanvas> {
       case BlockType.heading3:
         return 22;
       default:
-        return 18;
+        return Tokens.literaryBody;
     }
   }
 
@@ -456,8 +480,16 @@ class EditorCanvasState extends State<EditorCanvas> {
     });
   }
 
-  void insertDivider(String afterId) {
-    insertBlockAfter(afterId, DividerBlock(id: const Uuid().v4()));
+  void insertDivider(String afterId, {BlockType type = BlockType.divider}) {
+    insertBlockAfter(afterId, DividerBlock(id: const Uuid().v4(), type: type));
+  }
+
+  void alignBlock(String id, String alignment) {
+    final index = _blocks.indexWhere((block) => block.id == id);
+    if (index < 0 || _blocks[index] is! TextBlock) return;
+    final block = _blocks[index] as TextBlock;
+    _pushHistory();
+    updateBlock(block.copyWith(alignment: alignment));
   }
 
   void insertCodeBlock(String afterId) {
@@ -490,16 +522,13 @@ class EditorCanvasState extends State<EditorCanvas> {
 
   String? get focusedBlockId => _focusedBlockId;
 
-  void applyHighlight(Color color) => focusedController?.applyHighlight(color);
-  void clearHighlight() => focusedController?.clearHighlight();
-  void applyLink(String url) => focusedController?.applyLink(url);
-  void clearLink() => focusedController?.clearLink();
-  void setTextAlignment(String alignment) {
-    setState(() {
-      textAlignment = alignment;
-    });
-    // Notify parent so alignment is persisted to the entry
-    widget.onBlocksChanged(_blocks);
+  void focusBody() {
+    for (final block in _blocks) {
+      final focus = _focusNodes[block.id];
+      if (focus == null) continue;
+      focus.requestFocus();
+      return;
+    }
   }
 
   // ── Image insertion ────────────────────────────────────────────────────────
@@ -636,7 +665,11 @@ class EditorCanvasState extends State<EditorCanvas> {
         textColor: textColor,
         mutedColor: mutedColor,
         isFirst: idx == 0,
-        textAlignment: textAlignment,
+        textAlignment: literaryAlignment(
+          block,
+          LiteraryForm.freeform,
+          fallback: textAlignment,
+        ),
         fontName: widget.fontName,
         onEnterAtEnd: () {
           // Continue bullet list on Enter; otherwise plain text
@@ -875,6 +908,7 @@ class _TextBlockWidget extends StatelessWidget {
   TextStyle _styleForType(BlockType type, Color color) {
     switch (type) {
       case BlockType.heading1:
+      case BlockType.chapter:
         return GoogleFonts.crimsonPro(
             fontSize: 32,
             fontWeight: FontWeight.w700,
@@ -894,13 +928,25 @@ class _TextBlockWidget extends StatelessWidget {
             height: 1.3);
       case BlockType.quote:
         return GoogleFonts.crimsonPro(
-            fontSize: 18,
-            fontStyle: FontStyle.italic,
-            color: color,
-            height: 1.8);
+          fontSize: 18,
+          fontStyle: FontStyle.italic,
+          color: color,
+          height: 1.8,
+        );
+      case BlockType.sceneHeading:
+        return TextStyle(
+          fontFamily: 'monospace',
+          fontSize: Tokens.literaryBody,
+          color: color,
+          height: Tokens.literaryLineHeight,
+        );
       default:
-        return AppTypography.bodyTextFor(fontName, color,
-            size: 18, height: 1.8);
+        return AppTypography.bodyTextFor(
+          fontName,
+          color,
+          size: Tokens.literaryBody,
+          height: Tokens.literaryLineHeight,
+        );
     }
   }
 
@@ -925,9 +971,12 @@ class _TextBlockWidget extends StatelessWidget {
         return TextAlign.left;
       case 'center':
         return TextAlign.center;
+      case 'right':
+        return TextAlign.right;
       case 'justify':
-      default:
         return TextAlign.justify;
+      default:
+        return TextAlign.left;
     }
   }
 }
@@ -1665,6 +1714,8 @@ class BlocksReadView extends StatelessWidget {
   final String textAlignment;
   final String fontName;
   final double fontScale;
+  final double lineHeight;
+  final LiteraryForm form;
   final void Function(String inspirationId)? onTapInspirationReflection;
 
   const BlocksReadView({
@@ -1674,20 +1725,35 @@ class BlocksReadView extends StatelessWidget {
     this.textAlignment = 'left',
     this.fontName = 'crimsonPro',
     this.fontScale = 1.0,
+    this.lineHeight = Tokens.literaryLineHeight,
+    this.form = LiteraryForm.freeform,
     this.onTapInspirationReflection,
   });
 
   @override
   Widget build(BuildContext context) {
-    debugPrint('[BlocksReadView] Building with ${blocks.length} blocks');
+    final footnotes = {
+      for (final block in blocks)
+        if (block.type == BlockType.footnote) block.id: GlobalKey(),
+    };
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: blocks.map((b) => _buildBlock(b)).toList(),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < blocks.length; index++)
+          _buildBlock(
+            blocks[index],
+            index > 0 ? blocks[index - 1] : null,
+            footnotes,
+          ),
+      ],
     );
   }
 
-  Widget _buildBlock(EditorBlock block) {
-    debugPrint('[BlocksReadView] Building block type: ${block.type}');
+  Widget _buildBlock(
+    EditorBlock block,
+    EditorBlock? previous,
+    Map<String, GlobalKey> footnotes,
+  ) {
     if (block is ReflectionHeaderBlock) {
       return _ReflectionHeaderWidget(
         block: block,
@@ -1701,13 +1767,37 @@ class BlocksReadView extends StatelessWidget {
     if (block is ChecklistBlock) {
       return _ChecklistReadView(block: block, isDark: isDark);
     } else if (block is TextBlock) {
-      debugPrint('[BlocksReadView] TextBlock text: "${block.text}"');
+      if (block.type == BlockType.legacyMarkdown && block.formats.isEmpty) {
+        return CadmusMarkdownBody(data: block.text, selectable: true);
+      }
       return _TextBlockReadView(
-          block: block,
-          isDark: isDark,
-          textAlignment: textAlignment,
-          fontName: fontName,
-          fontScale: fontScale);
+        key: footnotes[block.id],
+        block: block,
+        isDark: isDark,
+        textAlignment: literaryAlignment(block, form, fallback: textAlignment),
+        fontName: fontName,
+        fontScale: fontScale,
+        lineHeight: lineHeight,
+        form: form,
+        onFootnoteLink: (id) {
+          final target = footnotes[id]?.currentContext;
+          if (target != null) {
+            Scrollable.ensureVisible(target, alignment: 0.1);
+          }
+        },
+        indentFirstLine:
+            form == LiteraryForm.novel &&
+            block.type == BlockType.text &&
+            previous != null &&
+            previous is! DividerBlock &&
+            !const {
+              BlockType.heading1,
+              BlockType.heading2,
+              BlockType.heading3,
+              BlockType.chapter,
+              BlockType.sceneHeading,
+            }.contains(previous.type),
+      );
     } else if (block is ImageBlock) {
       return _ImageBlockWidget(block: block, isDark: isDark, isEditing: false);
     } else if (block is ImageGridBlock) {
@@ -1721,10 +1811,17 @@ class BlocksReadView extends StatelessWidget {
     } else if (block is CodeBlock) {
       return _CodeBlockWidget(block: block, isDark: isDark, isEditing: false);
     } else if (block is DividerBlock) {
+      if (block.type == BlockType.sceneBreak) {
+        return const Padding(
+          padding: EdgeInsets.symmetric(vertical: Tokens.space24),
+          child: Text('⁕', textAlign: TextAlign.center),
+        );
+      }
+      if (block.type == BlockType.pageBreak) {
+        return const SizedBox(height: Tokens.space48);
+      }
       return _DividerBlockWidget(isDark: isDark, isEditing: false);
     }
-    debugPrint(
-        '[BlocksReadView] Unknown block type, returning SizedBox.shrink');
     return const SizedBox.shrink();
   }
 }
@@ -1735,13 +1832,22 @@ class _TextBlockReadView extends StatefulWidget {
   final String textAlignment;
   final String fontName;
   final double fontScale;
+  final double lineHeight;
+  final LiteraryForm form;
+  final bool indentFirstLine;
+  final ValueChanged<String> onFootnoteLink;
 
   const _TextBlockReadView({
+    super.key,
     required this.block,
     required this.isDark,
     required this.textAlignment,
     this.fontName = 'crimsonPro',
     this.fontScale = 1.0,
+    required this.lineHeight,
+    required this.form,
+    required this.indentFirstLine,
+    required this.onFootnoteLink,
   });
 
   @override
@@ -1762,6 +1868,10 @@ class _TextBlockReadViewState extends State<_TextBlockReadView> {
   Future<void> _openLink(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return;
+    if (url.startsWith('#')) {
+      widget.onFootnoteLink(uri.fragment);
+      return;
+    }
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
@@ -1777,7 +1887,26 @@ class _TextBlockReadViewState extends State<_TextBlockReadView> {
     final textColor =
         widget.isDark ? AppColors.textDark : AppColors.textLight;
 
-    final span = _buildSpan(textColor);
+    if (widget.textAlignment == 'left' &&
+        isVerseBlock(widget.block, widget.form)) {
+      return Padding(
+        padding: EdgeInsets.only(
+          bottom: widget.block.type == BlockType.stanza ? Tokens.space24 : 0,
+        ),
+        child: _wrappedVerse(context, textColor),
+      );
+    }
+
+    final body = _buildSpan(textColor);
+    final span = widget.indentFirstLine
+        ? TextSpan(
+            style: body.style,
+            children: [
+              const WidgetSpan(child: SizedBox(width: Tokens.space16)),
+              body,
+            ],
+          )
+        : body;
     // Bullet list — prefix with bullet point
     if (widget.block.type == BlockType.bulletList) {
       return Padding(
@@ -1809,7 +1938,7 @@ class _TextBlockReadViewState extends State<_TextBlockReadView> {
         decoration: BoxDecoration(
           color: AppColors.blockquoteBg,
           border: Border(
-            left: BorderSide(color: AppColors.blockquoteBorder, width: 4),
+            left: BorderSide(color: AppColors.blockquoteBorder, width: 2),
           ),
         ),
         child: text,
@@ -1817,9 +1946,16 @@ class _TextBlockReadViewState extends State<_TextBlockReadView> {
     }
 
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: _isHeading ? 4 : 2,
-        top: _isHeading ? 12 : 2,
+      padding: EdgeInsets.fromLTRB(
+        widget.block.type == BlockType.dialogue ? Tokens.space32 : 0,
+        _isHeading ? Tokens.space12 : 0,
+        0,
+        switch (widget.block.type) {
+          BlockType.stanza => Tokens.space24,
+          BlockType.verse => 0,
+          _ when _isHeading => Tokens.relatedSpacing,
+          _ => Tokens.space16,
+        },
       ),
       child: text,
     );
@@ -1828,92 +1964,121 @@ class _TextBlockReadViewState extends State<_TextBlockReadView> {
   bool get _isHeading =>
       widget.block.type == BlockType.heading1 ||
       widget.block.type == BlockType.heading2 ||
-      widget.block.type == BlockType.heading3;
+      widget.block.type == BlockType.heading3 ||
+      widget.block.type == BlockType.chapter ||
+      widget.block.type == BlockType.sceneHeading;
 
-  TextSpan _buildSpan(Color textColor) {
-    final baseStyle = _styleForType(widget.block.type, textColor);
-    final t = widget.block.text;
-    if (widget.block.formats.isEmpty) {
-      return TextSpan(text: t, style: baseStyle);
-    }
-
-    final breakpoints = <int>{0, t.length};
-    for (final fmt in widget.block.formats) {
-      breakpoints.add(fmt.start.clamp(0, t.length));
-      breakpoints.add(fmt.end.clamp(0, t.length));
-    }
-    final sorted = breakpoints.toList()..sort();
-    final spans = <InlineSpan>[];
-
-    for (int i = 0; i < sorted.length - 1; i++) {
-      final start = sorted[i];
-      final end = sorted[i + 1];
-      if (start >= end) continue;
-
-      bool bold = false, italic = false, underline = false, strike = false;
-      Color? highlight;
-      String? link;
-
-      for (final fmt in widget.block.formats) {
-        if (fmt.start <= start && start < fmt.end) {
-          if (fmt.attrs.bold) bold = true;
-          if (fmt.attrs.italic) italic = true;
-          if (fmt.attrs.underline) underline = true;
-          if (fmt.attrs.strikethrough) strike = true;
-          highlight ??= fmt.attrs.highlight;
-          link ??= fmt.attrs.link;
+  Widget _wrappedVerse(BuildContext context, Color color) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final lines = widget.block.text.split('\n');
+        var offset = 0;
+        final verses = <Widget>[];
+        for (final line in lines) {
+          final end = offset + line.length;
+          if (line.isEmpty) {
+            verses.add(
+              SizedBox(
+                height:
+                    Tokens.literaryBody * widget.fontScale * widget.lineHeight,
+              ),
+            );
+            offset = end + 1;
+            continue;
+          }
+          final block = _slice(offset, end);
+          final span = literaryTextSpan(
+            block,
+            _styleForType(widget.block.type, color),
+          );
+          final painter = TextPainter(
+            text: span,
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout(maxWidth: constraints.maxWidth);
+          final wraps = painter.computeLineMetrics().length > 1;
+          final firstLineEnd = wraps
+              ? painter.getLineBoundary(const TextPosition(offset: 0)).end
+              : line.length;
+          painter.dispose();
+          verses.add(
+            Text.rich(
+              _buildSpan(color, block: _slice(offset, offset + firstLineEnd)),
+            ),
+          );
+          if (firstLineEnd < line.length) {
+            verses.add(
+              Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  start: Tokens.space16,
+                ),
+                child: Text.rich(
+                  _buildSpan(color, block: _slice(offset + firstLineEnd, end)),
+                ),
+              ),
+            );
+          }
+          offset = end + 1;
         }
-      }
-
-      var style = baseStyle;
-      if (bold) style = style.copyWith(fontWeight: FontWeight.w700);
-      if (italic) style = style.copyWith(fontStyle: FontStyle.italic);
-      final decos = <TextDecoration>[];
-      if (underline) decos.add(TextDecoration.underline);
-      if (strike) decos.add(TextDecoration.lineThrough);
-      if (decos.isNotEmpty) {
-        style = style.copyWith(decoration: TextDecoration.combine(decos));
-      }
-      if (highlight != null) {
-        style = style.copyWith(backgroundColor: highlight.withValues(alpha: 0.35));
-      }
-
-      GestureRecognizer? recognizer;
-      if (link != null) {
-        style = style.copyWith(
-            color: AppColors.accent,
-            decoration: TextDecoration.underline,
-            decorationColor: AppColors.accent);
-        final url = link;
-        final tap = TapGestureRecognizer()..onTap = () => _openLink(url);
-        _recognizers.add(tap);
-        recognizer = tap;
-      }
-
-      spans.add(TextSpan(
-        text: t.substring(start, end),
-        style: style,
-        recognizer: recognizer,
-      ));
-    }
-
-    return TextSpan(children: spans, style: baseStyle);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: verses,
+        );
+      },
+    );
   }
+
+  TextBlock _slice(int start, int end) {
+    final source = widget.block;
+    return source.copyWith(
+      text: source.text.substring(start, end),
+      formats: [
+        for (final mark in source.formats)
+          if (mark.end > start && mark.start < end)
+            FormatRange(
+              start: mark.start.clamp(start, end) - start,
+              end: mark.end.clamp(start, end) - start,
+              attrs: mark.attrs,
+            ),
+      ],
+    );
+  }
+
+  TextSpan _buildSpan(Color textColor, {TextBlock? block}) => literaryTextSpan(
+    block ?? widget.block,
+    _styleForType(widget.block.type, textColor),
+    linkRecognizer: (url) {
+      final recognizer = TapGestureRecognizer()..onTap = () => _openLink(url);
+      _recognizers.add(recognizer);
+      return recognizer;
+    },
+  );
 
   TextStyle _styleForType(BlockType type, Color color) {
     switch (type) {
       case BlockType.heading1:
+      case BlockType.chapter:
+        final article =
+            widget.form == LiteraryForm.article ||
+            widget.form == LiteraryForm.essay;
         return GoogleFonts.crimsonPro(
-            fontSize: 32 * widget.fontScale,
-            fontWeight: FontWeight.w700,
-            color: color,
-            height: 1.2);
+          fontSize: (article ? 26 : 32) * widget.fontScale,
+          fontWeight: FontWeight.w700,
+          color: color,
+          height: 1.2,
+        );
       case BlockType.heading2:
         return GoogleFonts.crimsonPro(
-            fontSize: 26 * widget.fontScale,
-            fontWeight: FontWeight.w600,
-            color: color,
-            height: 1.25);
+          fontSize:
+              (widget.form == LiteraryForm.article ||
+                      widget.form == LiteraryForm.essay
+                  ? 22
+                  : 26) *
+              widget.fontScale,
+          fontWeight: FontWeight.w600,
+          color: color,
+          height: 1.25,
+        );
       case BlockType.heading3:
         return GoogleFonts.crimsonPro(
             fontSize: 22 * widget.fontScale,
@@ -1922,13 +2087,32 @@ class _TextBlockReadViewState extends State<_TextBlockReadView> {
             height: 1.3);
       case BlockType.quote:
         return GoogleFonts.crimsonPro(
-            fontSize: 18 * widget.fontScale,
-            fontStyle: FontStyle.italic,
-            color: color,
-            height: 1.8);
+          fontSize: Tokens.literaryBody * widget.fontScale,
+          fontStyle: FontStyle.italic,
+          color: color,
+          height: widget.lineHeight,
+        );
+      case BlockType.sceneHeading:
+        return TextStyle(
+          fontFamily: 'monospace',
+          fontSize: Tokens.literaryBody * widget.fontScale,
+          fontWeight: FontWeight.w700,
+          color: color,
+          height: widget.lineHeight,
+        );
+      case BlockType.footnote:
+        return TextStyle(
+          fontSize: Tokens.metadata * widget.fontScale,
+          color: color,
+          height: widget.lineHeight,
+        );
       default:
-        return AppTypography.bodyTextFor(widget.fontName, color,
-            size: 18 * widget.fontScale, height: 1.8);
+        return AppTypography.bodyTextFor(
+          widget.fontName,
+          color,
+          size: Tokens.literaryBody * widget.fontScale,
+          height: widget.lineHeight,
+        );
     }
   }
 
@@ -1938,9 +2122,12 @@ class _TextBlockReadViewState extends State<_TextBlockReadView> {
         return TextAlign.left;
       case 'center':
         return TextAlign.center;
+      case 'right':
+        return TextAlign.right;
       case 'justify':
-      default:
         return TextAlign.justify;
+      default:
+        return TextAlign.left;
     }
   }
 }

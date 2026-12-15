@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../config/labels.dart';
 import '../../models/entry.dart';
+import '../../models/document_metadata.dart';
 import '../../providers/app_state.dart';
 import '../../providers/community_state.dart';
 import '../../providers/palette_state.dart';
@@ -380,7 +381,27 @@ class PublishSheetState extends State<PublishSheet> {
                                 onTap: _loading
                                     ? null
                                     : () async {
-                                        setState(() => _loading = true);
+                                        if (_selected!.document.form == LiteraryForm.diary) {
+                                        final confirmed = await showDialog<bool>(
+                                          context: context,
+                                          builder: (ctx) => AlertDialog(
+                                            title: const Text('Publish this diary entry?'),
+                                            content: const Text('A public copy will appear in Read.'),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () => Navigator.pop(ctx, false),
+                                                child: const Text('Keep private'),
+                                              ),
+                                              TextButton(
+                                                onPressed: () => Navigator.pop(ctx, true),
+                                                child: const Text('Publish diary entry'),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                        if (!context.mounted || confirmed != true) return;
+                                      }
+                                      setState(() => _loading = true);
                                         final name = _nameCtrl.text.trim();
                                         if (!_isAnon && name.isNotEmpty) {
                                           await context
@@ -453,6 +474,7 @@ class AuthSheetState extends State<AuthSheet>
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _loading = false;
+  bool _showPassword = false;
   String? _error;
 
   @override
@@ -578,17 +600,16 @@ class AuthSheetState extends State<AuthSheet>
             _InputField(
                 controller: _emailCtrl,
                 hint: 'Email',
-                isDark: dark,
                 textColor: textColor,
                 mutedColor: mutedColor),
             const SizedBox(height: 10),
             _InputField(
                 controller: _passCtrl,
                 hint: 'Password',
-                isDark: dark,
                 textColor: textColor,
                 mutedColor: mutedColor,
-                obscure: true),
+                obscure: !_showPassword,
+                onToggleVisibility: () => setState(() => _showPassword = !_showPassword)),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(_error!,
@@ -678,41 +699,55 @@ class AuthSheetState extends State<AuthSheet>
 }
 
 class _InputField extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final bool isDark;
-  final Color textColor;
-  final Color mutedColor;
-  final bool obscure;
-
   const _InputField({
     required this.controller,
     required this.hint,
-    required this.isDark,
     required this.textColor,
     required this.mutedColor,
     this.obscure = false,
+    this.onToggleVisibility,
   });
+
+  final TextEditingController controller;
+  final String hint;
+  final Color textColor;
+  final Color mutedColor;
+  final bool obscure;
+  final VoidCallback? onToggleVisibility;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.06)
-            : Colors.black.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(10),
-      ),
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: textColor.withValues(alpha: 0.12)),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
       child: TextField(
         controller: controller,
         obscureText: obscure,
+        keyboardType: onToggleVisibility == null
+            ? TextInputType.emailAddress
+            : TextInputType.visiblePassword,
         style: GoogleFonts.inter(fontSize: 14, color: textColor),
         decoration: InputDecoration(
-          border: InputBorder.none,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          hintText: hint,
-          hintStyle: GoogleFonts.inter(fontSize: 14, color: mutedColor),
+          border: border,
+          enabledBorder: border,
+          focusedBorder: border.copyWith(
+            borderSide: BorderSide(color: textColor.withValues(alpha: 0.7)),
+          ),
+          filled: true,
+          fillColor: textColor.withValues(alpha: 0.05),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          labelText: hint,
+          labelStyle: GoogleFonts.inter(fontSize: 14, color: mutedColor),
+          suffixIcon: onToggleVisibility == null
+              ? null
+              : IconButton(
+                  tooltip: obscure ? 'Show password' : 'Hide password',
+                  onPressed: onToggleVisibility,
+                  icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                ),
         ),
       ),
     );

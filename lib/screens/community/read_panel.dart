@@ -1,15 +1,14 @@
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/labels.dart';
 import '../../models/featured_ranking.dart';
 import '../../models/published_entry.dart';
+import '../../models/document_metadata.dart';
+import 'editorial_entry_row.dart';
 import '../../providers/app_state.dart';
 import '../../providers/community_state.dart';
 import '../../services/cloudflare_service.dart';
@@ -32,15 +31,6 @@ String _readTime(String content) {
   return '${(words / 200).ceil().clamp(1, 99)} min read';
 }
 
-String _relativeDate(DateTime dt) {
-  final diff = DateTime.now().difference(dt);
-  if (diff.inMinutes < 60) return 'Just now';
-  if (diff.inHours < 24) return 'Today';
-  if (diff.inDays == 1) return 'Yesterday';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  return DateFormat('MMM d').format(dt);
-}
-
 class ReadPanel extends StatefulWidget {
   const ReadPanel({super.key, required this.onInvertedChanged});
 
@@ -60,6 +50,7 @@ class _ReadPanelState extends State<ReadPanel>
   bool _inverted = false;
   int _segment = 0; // 0 For you · 1 Recent · 2 Saved
   String _selectedCategory = 'All';
+  LiteraryForm? _selectedForm;
 
   static const _segments = [
     Labels.segmentForYou,
@@ -212,24 +203,18 @@ class _ReadPanelState extends State<ReadPanel>
             score: clientPick?.score ?? 0,
           );
 
-    final filtered = _selectedCategory == 'All'
-        ? feed
-        : feed
-            .where((e) =>
-                (e.category ?? '').toLowerCase() ==
-                _selectedCategory.toLowerCase())
-            .toList();
-
-    final List<PublishedEntry> items;
-    if (_segment == 2) {
-      items = state.bookmarkedEntries;
-    } else if (_segment == 1) {
-      items = filtered;
-    } else {
-      items = pick == null
-          ? filtered
-          : filtered.where((e) => e.id != pick.entry.id).toList();
-    }
+    final filtered = feed
+        .where(
+          (entry) =>
+              (_selectedCategory == 'All' ||
+                  entry.category?.toLowerCase() ==
+                      _selectedCategory.toLowerCase()) &&
+              (_selectedForm == null || entry.literaryForm == _selectedForm),
+        )
+        .toList();
+    final items = _segment == 2
+        ? state.bookmarkedEntries
+        : filtered.where((entry) => entry.id != pick?.entry.id).toList();
 
     final heroH = _heroHeight(context);
     final topPad = MediaQuery.of(context).padding.top;
@@ -327,7 +312,36 @@ class _ReadPanelState extends State<ReadPanel>
                           ])),
                     ),
                   )),
-                ]),
+                    PopupMenuButton<String>(
+                      tooltip: 'Filter literary form',
+                      initialValue: _selectedForm?.name ?? '',
+                      onSelected: (value) => setState(() {
+                        _selectedForm = value.isEmpty
+                            ? null
+                            : LiteraryForm.fromName(value);
+                      }),
+                      itemBuilder: (_) => [
+                        CheckedPopupMenuItem(
+                          value: '',
+                          checked: _selectedForm == null,
+                          child: const Text('All forms'),
+                        ),
+                        for (final form in LiteraryForm.values)
+                          CheckedPopupMenuItem(
+                            value: form.name,
+                            checked: form == _selectedForm,
+                            child: Text(form.label),
+                          ),
+                      ],
+                      child: Row(
+                        children: [
+                          Text(_selectedForm?.label ?? 'All forms'),
+                          const Icon(Icons.expand_more, size: 18),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           if (_segment == 2 && state.continueReading.isNotEmpty) ...[
@@ -399,13 +413,12 @@ class _ReadPanelState extends State<ReadPanel>
                 final entry = items[i];
                 return Padding(
                   padding: EdgeInsets.fromLTRB(
-                      20,
-                      _segment == 2 && state.continueReading.isNotEmpty
-                          ? 16
-                          : 0,
-                      20,
-                      12),
-                  child: _ReadEntryCard(
+                    20,
+                    _segment == 2 && state.continueReading.isNotEmpty ? 16 : 0,
+                    20,
+                    12,
+                  ),
+                  child: EditorialEntryRow(
                     entry: entry,
                     onTap: () =>
                         _segment == 2 ? _openSaved(entry) : _openEntry(entry),
@@ -630,196 +643,6 @@ class _FeaturedHero extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 // FEED CARD
 // ─────────────────────────────────────────────────────────────────────────────
-
-class _ReadEntryCard extends StatelessWidget {
-  const _ReadEntryCard({required this.entry, required this.onTap});
-
-  final PublishedEntry entry;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = AppColors.ink;
-    final muted = ink.withValues(alpha: 0.58);
-    final state = context.watch<CommunityState>();
-    final author = entry.isOwner && !entry.isAnonymous
-        ? (state.profileDisplayName ?? entry.authorLabel)
-        : entry.authorLabel;
-    final bookmarked = state.isBookmarked(entry.id);
-    final progress = state.readProgress[entry.id] ?? 0.0;
-    final showProgress = progress >= 0.03 && progress <= 0.97;
-    final hasImage = entry.headerImage != null &&
-        entry.headerImage!.isNotEmpty &&
-        File(entry.headerImage!).existsSync();
-
-    return Surface(
-      radius: 20,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (hasImage) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Image.file(
-                File(entry.headerImage!),
-                height: 130,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          Row(
-            children: [
-              if (entry.category != null && entry.category!.isNotEmpty)
-                Flexible(
-                  child: Text(
-                    entry.category!.toUpperCase(),
-                    style: GoogleFonts.inter(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
-                      color: ink.withValues(alpha: 0.55),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              const Spacer(),
-              Text(
-                _relativeDate(entry.createdAt),
-                style: GoogleFonts.inter(fontSize: 10, color: muted),
-              ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Text(
-            entry.title.isEmpty
-                ? entry.preview(60).split('\n').first
-                : entry.title,
-            style: GoogleFonts.crimsonPro(
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-              color: ink,
-              height: 1.2,
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (entry.content.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              entry.preview(95),
-              style: GoogleFonts.inter(
-                fontSize: 12.5,
-                color: muted,
-                height: 1.45,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-          const SizedBox(height: 10),
-          Container(
-            height: 1,
-            color: ink.withValues(alpha: 0.08),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              entry.isAnonymous
-                  ? Icon(Icons.person_outline, size: 22, color: ink)
-                  : UserAvatar(
-                      name: author,
-                      userId: entry.userId,
-                      remoteImageUrl: entry.authorImageUrl,
-                      size: 22,
-                    ),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  author,
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: ink,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                _readTime(entry.content),
-                style: GoogleFonts.inter(fontSize: 11, color: muted),
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  context.read<CommunityState>().toggleClap(entry.id);
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        entry.hasClapped
-                            ? Icons.favorite_rounded
-                            : Icons.favorite_border_rounded,
-                        size: 16,
-                        color: entry.hasClapped
-                            ? ink
-                            : muted.withValues(alpha: 0.8),
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        '${entry.clapCount}',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: entry.hasClapped ? ink : muted,
-                          fontWeight: entry.hasClapped
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  context
-                      .read<CommunityState>()
-                      .toggleBookmark(entry.id, entry: entry);
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Icon(
-                    bookmarked
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    size: 17,
-                    color: bookmarked ? ink : muted.withValues(alpha: 0.8),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (showProgress) ...[
-            const SizedBox(height: 8),
-            _ProgressBar(progress: progress),
-          ],
-        ],
-      ),
-    );
-  }
-}
 
 /// A thin ink progress line: full-strength ink for the part read, faint
 /// ink for the rest. Used on feed cards and Continue reading cards.

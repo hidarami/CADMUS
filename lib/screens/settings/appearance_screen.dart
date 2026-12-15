@@ -6,7 +6,7 @@ import '../../providers/app_state.dart';
 import '../../providers/palette_state.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_typography.dart';
-import 'fonts_screen.dart';
+import 'reading_appearance_sheet.dart';
 import 'settings_section.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -121,9 +121,7 @@ class AppearanceScreen extends StatelessWidget {
                           'Choose how your writing feels to read.',
                       isDark: isDark,
                       bg: bg,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const FontsScreen()),
-                      ),
+                      onTap: () => showReadingAppearance(context),
                     ),
                   ],
                 ),

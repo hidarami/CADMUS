@@ -348,8 +348,9 @@ async function upsert(db, table, cols, row, skipOnConflict = []) {
     .map((c) => `${c}=excluded.${c}`)
     .join(", ");
   const sql = `INSERT INTO ${table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})
-    ON CONFLICT(id) DO UPDATE SET ${updates}`;
-  await db.prepare(sql).bind(...cols.map((c) => row[c] ?? null)).run();
+    ON CONFLICT(id) DO UPDATE SET ${updates}${table === "published_entries"
+      ? " WHERE published_entries.user_id = excluded.user_id" : ""}`;
+  return db.prepare(sql).bind(...cols.map((c) => row[c] ?? null)).run();
 }
 const pick = (obj, cols) => Object.fromEntries(cols.map((c) => [c, obj?.[c] ?? null]));
 
@@ -357,6 +358,7 @@ const pick = (obj, cols) => Object.fromEntries(cols.map((c) => [c, obj?.[c] ?? n
 const STORY_COLS = ["id", "user_id", "title", "description", "createdAt", "updatedAt", "isLocked", "isDeleted", "themeLock", "coverImage"];
 const ENTRY_COLS = ["id", "user_id", "storyId", "title", "content", "createdAt", "updatedAt", "timeSpentSeconds", "moodColor", "headerImage", "headerImageRatio", "images", "isDeleted", "blocks_json", "textAlignment"];
 const PUBLISHED_COLS = ["id", "user_id", "title", "content", "blocks_json", "is_anonymous", "display_name", "clap_count", "comment_count", "created_at", "updated_at", "header_image", "header_image_ratio", "category", "profile_image_url", "is_hidden"];
+const LITERARY_FORMS = new Set(["freeform", "poetry", "shortStory", "novel", "article", "essay", "journal", "diary", "letter", "script"]);
 const WRITEBACK_COLS = ["id", "origin_entry_id", "inspiration_id", "user_id", "origin_author_id", "title", "content", "blocks_json", "is_private", "is_anonymous", "display_name", "header_image", "header_image_ratio", "category", "clap_count", "reply_count", "created_at", "origin_title", "origin_author", "origin_excerpt", "origin_header_image", "inspiration_author", "inspiration_title", "profile_image_url", "is_hidden"];
 
 function publishedFromWriteback(wb, userId) {
@@ -591,8 +593,11 @@ ${image ? `<meta property="og:image" content="${esc(image)}">` : ""}`;
       // ── Sanctuary: published entries ──
       if (key === "POST published") {
         const body = await req.json();
+        const columns = LITERARY_FORMS.has(body.literary_form)
+          ? [...PUBLISHED_COLS, "literary_form", "entry_date"]
+          : PUBLISHED_COLS;
         const row = {
-          ...pick(body, PUBLISHED_COLS),
+          ...pick(body, columns),
           user_id: uid,
           is_anonymous: toInt(body.is_anonymous),
           clap_count: body.clap_count ?? 0,
@@ -601,7 +606,8 @@ ${image ? `<meta property="og:image" content="${esc(image)}">` : ""}`;
           updated_at: nowIso(),
           is_hidden: toInt(body.is_hidden),
         };
-        await upsert(db, "published_entries", PUBLISHED_COLS, row, ["clap_count", "comment_count", "created_at", "is_hidden"]);
+        const saved = await upsert(db, "published_entries", columns, row, ["clap_count", "comment_count", "created_at", "is_hidden"]);
+        if (saved.meta.changes === 0) return err("Could not publish this piece.", 409);
         return json({ ok: true });
       }
       if (key === "GET published") {
@@ -895,7 +901,12 @@ ${image ? `<meta property="og:image" content="${esc(image)}">` : ""}`;
         return json({ ok: true });
       }
       if (key === "DELETE writebacks/:id") {
-        await db.prepare("DELETE FROM write_backs WHERE id = ? AND user_id = ?").bind(params.id, uid).run();
+        await db.batch([
+          db.prepare(`DELETE FROM published_entries WHERE id = ? AND user_id = ?
+            AND EXISTS (SELECT 1 FROM write_backs WHERE id = ? AND user_id = ?)`)
+            .bind(params.id, uid, params.id, uid),
+          db.prepare("DELETE FROM write_backs WHERE id = ? AND user_id = ?").bind(params.id, uid),
+        ]);
         return json({ ok: true });
       }
       if (key === "POST writebacks/:id/publish") {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +7,8 @@ import 'package:provider/provider.dart';
 import '../../config/labels.dart';
 import '../community/community_panel.dart';
 import '../../models/editor_block.dart';
+import '../../models/document_metadata.dart';
+import '../../models/literary_content.dart';
 import '../../models/entry.dart';
 import '../../models/entry_version.dart';
 import '../../providers/app_state.dart';
@@ -13,7 +17,12 @@ import '../../providers/palette_state.dart';
 import '../../providers/community_state.dart';
 import '../../services/cloudflare_service.dart';
 import '../../data/version_dao.dart';
+import '../../data/entry_dao.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/tokens.dart';
+import '../entry_read/entry_content.dart';
+import '../entry_read/entry_header_image.dart';
+import '../entry_read/delete_piece_dialog.dart';
 import 'editor_header_image.dart';
 import 'editor_title_field.dart';
 import 'editor_canvas.dart';
@@ -27,22 +36,40 @@ import 'export_sheet.dart';
 // All formatting is WYSIWYG via RichEditorController per text block.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class EditorScreen extends StatefulWidget {
+class EditorScreen extends StatelessWidget {
   final Entry entry;
 
   const EditorScreen({super.key, required this.entry});
 
   @override
-  State<EditorScreen> createState() => _EditorScreenState();
+  Widget build(BuildContext context) => ChangeNotifierProvider(
+    create: (_) => EditorState(),
+    child: _EditorPage(entry: entry),
+  );
 }
 
-class _EditorScreenState extends State<EditorScreen> {
+class _EditorPage extends StatefulWidget {
+  const _EditorPage({required this.entry});
+
+  final Entry entry;
+
+  @override
+  State<_EditorPage> createState() => _EditorScreenState();
+}
+
+class _EditorScreenState extends State<_EditorPage>
+    with WidgetsBindingObserver {
   late Entry _entry;
   late TextEditingController _titleController;
   late List<EditorBlock> _blocks;
   final GlobalKey<EditorCanvasState> _canvasKey = GlobalKey();
   bool _isPublished = false;
   bool _updatingSanctuary = false;
+  bool _bodyChanged = false;
+  bool _changedInSession = false;
+  bool _leaving = false;
+  String? _unreadableOriginal;
+  Future<void> _saveTail = Future.value();
 
   bool get _isReflectionEntry =>
       _blocks.isNotEmpty && _blocks.first is ReflectionHeaderBlock;
@@ -50,31 +77,51 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _entry = widget.entry;
+    _isPublished = _entry.hasKnownPublication;
     _titleController = TextEditingController(text: _entry.title);
 
     // Initialise blocks from blocksJson or migrate from legacy content
     if (_entry.blocksJson != null && _entry.blocksJson!.isNotEmpty) {
       _blocks = deserializeBlocks(_entry.blocksJson!);
+      if (_blocks.isEmpty) _unreadableOriginal = _entry.blocksJson;
     } else {
-      _blocks = blocksFromLegacy(_entry.content, _entry.images);
+      _blocks = blocksFromLegacy(_entry);
     }
-    if (_blocks.isEmpty) _blocks = [TextBlock.empty()];
+    if (_blocks.isEmpty) _blocks = blocksFromLegacy(_entry);
 
     final editorState = context.read<EditorState>();
-    editorState.onAutoSave = _performSave;
+    editorState.onAutoSave = _autoSave;
     editorState.startWith(plainTextFromBlocks(_blocks));
     _checkIfPublished();
     // Force rebuild after first frame so _canvasKey.currentState is populated
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      if (_entry.title.isEmpty &&
+          _entry.content.isEmpty &&
+          _entry.blocksJson == null &&
+          !_entry.hasImages) {
+        _canvasKey.currentState?.focusBody();
+      }
+      setState(() {});
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _titleController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(context.read<EditorState>().flushSave());
+    }
   }
 
   // ── Save ───────────────────────────────────────────────────────────────────
@@ -82,28 +129,73 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _performSave() async {
     if (!mounted) return;
     final appState = context.read<AppState>();
-    final blocksJson = serializeBlocks(_blocks);
-    final plainText = plainTextFromBlocks(_blocks);
-
-    _entry = _entry.copyWith(
-      title: _titleController.text.trim(),
-      content: plainText,
-      blocksJson: blocksJson,
-      updatedAt: DateTime.now(),
+    final editorState = context.read<EditorState>();
+    final savedChange = editorState.change;
+    final snapshot = _entry.copyWith(
+      title: _titleController.text,
+      content: _bodyChanged ? literaryPlainText(_blocks) : _entry.content,
+      blocksJson: _bodyChanged ? serializeBlocks(_blocks) : _entry.blocksJson,
+      document: _entry.document.nextRevision(),
     );
-    await appState.saveEntry(_entry);
-    if (mounted) context.read<EditorState>().markSaved();
+    _entry = snapshot;
+    Future<void> persist() async {
+      final original = _unreadableOriginal;
+      if (_bodyChanged && original != null) {
+        await VersionDao.instance.saveVersion(
+          EntryVersion(
+            entryId: widget.entry.id,
+            title: widget.entry.title,
+            blocksJson: original,
+            timeSpentSeconds: widget.entry.timeSpentSeconds,
+            label: 'Original document data',
+          ),
+        );
+        _unreadableOriginal = null;
+      }
+      await appState.saveEntry(snapshot);
+    }
+
+    final pending = _saveTail.then(
+      (_) => persist(),
+      onError: (Object _, StackTrace __) => persist(),
+    );
+    _saveTail = pending;
+    await pending;
+    if (mounted) editorState.markSaved(savedChange);
+  }
+
+  Future<void> _autoSave() async {
+    try {
+      await _performSave();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save your changes.')),
+      );
+    }
+  }
+
+  void _scheduleSave() {
+    _changedInSession = true;
+    context.read<EditorState>().onContentChanged(plainTextFromBlocks(_blocks));
   }
 
   // ── Auto-save with version snapshot ───────────────────────────────────────
 
   Future<void> _saveWithVersion() async {
-    await _performSave();
+    if (!_changedInSession) return;
+    final recoveryBlocks = serializeBlocks(_blocks);
+    final title = _titleController.text;
+    if (context.read<EditorState>().hasUnsavedChanges) {
+      await _performSave();
+    } else {
+      await _saveTail;
+    }
     // Save a version snapshot
     final version = EntryVersion(
       entryId: _entry.id,
-      title: _entry.title,
-      blocksJson: serializeBlocks(_blocks),
+      title: title,
+      blocksJson: recoveryBlocks,
       timeSpentSeconds: _entry.timeSpentSeconds,
     );
     await VersionDao.instance.saveVersion(version);
@@ -114,7 +206,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _checkIfPublished() async {
     if (!CloudflareService.instance.isAuthenticated) return;
     final pub = await CloudflareService.instance.getPublishedEntry(_entry.id);
-    if (mounted && pub != null) setState(() => _isPublished = true);
+    if (mounted && pub?.isOwner == true) setState(() => _isPublished = true);
   }
 
   Future<void> _reviewPublication() async {
@@ -179,16 +271,23 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _updateSanctuary() async {
     if (_updatingSanctuary) return;
     setState(() => _updatingSanctuary = true);
-    await _performSave();
     try {
-      final existing =
-          await CloudflareService.instance.getPublishedEntry(_entry.id);
-      if (existing != null) {
+      await _performSave();
+      final snapshot = _entry;
+      final existing = await CloudflareService.instance.getPublishedEntry(
+        snapshot.id,
+      );
+      if (existing != null && existing.isOwner) {
         await CloudflareService.instance.publishEntry(
-          entry: _entry,
+          entry: snapshot,
           isAnonymous: existing.isAnonymous,
           displayName: existing.displayName,
           category: existing.category,
+          profileImageUrl: existing.authorImageUrl,
+        );
+        await EntryDao.instance.setPublishedRevision(
+          snapshot.id,
+          snapshot.document.revision,
         );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -196,18 +295,38 @@ class _EditorScreenState extends State<EditorScreen> {
           );
           context.read<CommunityState>().loadFeed(refresh: true);
         }
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not load the public copy to sync.'),
+          ),
+        );
       }
-    } catch (e) {
-      debugPrint('[editor_screen] $e');
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not sync this revision.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingSanctuary = false);
     }
-    if (mounted) setState(() => _updatingSanctuary = false);
   }
 
   // ── Back ───────────────────────────────────────────────────────────────────
 
   Future<void> _handleBack() async {
+    if (_leaving) return;
+    _leaving = true;
+    try {
+      await _leaveEditor();
+    } finally {
+      _leaving = false;
+    }
+  }
+
+  Future<void> _leaveEditor() async {
     final editorState = context.read<EditorState>();
-    editorState.flushSave();
 
     // Check if entry is empty (no title and no content)
     final isEmpty = _titleController.text.trim().isEmpty &&
@@ -245,7 +364,7 @@ class _EditorScreenState extends State<EditorScreen> {
             ],
           ),
         );
-        if (!mounted) return;
+        if (!mounted || choice == null) return;
         if (choice == 'publish') {
           await _runWithBlockingLoader(_submitReflectionToSanctuary);
           return;
@@ -259,17 +378,22 @@ class _EditorScreenState extends State<EditorScreen> {
           if (mounted) Navigator.of(context).pop(null);
           return;
         } else {
-          // 'private' or dismissed: actually sync it to the cloud backend as private.
+          // The author explicitly chose to send it as a private reply.
           _entry = _entry.copyWith(moodColor: 'reflection_private');
           await _runWithBlockingLoader(_submitReflectionPrivately);
         }
-      } else if (_entry.moodColor == 'reflection_private') {
-        // User already chose Private Journal up front — keep it synced.
-        await _runWithBlockingLoader(_submitReflectionPrivately);
       }
     }
 
-    if (isEmpty) {
+    if (isEmpty &&
+        widget.entry.title.isEmpty &&
+        widget.entry.content.isEmpty &&
+        !widget.entry.hasImages &&
+        !widget.entry.hasHeaderImage &&
+        (widget.entry.blocksJson?.isEmpty ?? true) &&
+        !_entry.hasHeaderImage &&
+        _entry.document.form == LiteraryForm.freeform &&
+        _entry.document.entryDate == null) {
       if (!mounted) return;
       // Discard the empty piece instead of saving it (and keep it out of
       // the bin: nothing was written).
@@ -283,15 +407,19 @@ class _EditorScreenState extends State<EditorScreen> {
       return;
     }
 
-    // Always try to save, but NEVER block navigation on failure
     try {
       await _saveWithVersion();
-    } catch (e) {
-      debugPrint('[EditorScreen] Save on back failed: $e');
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save. Try again before leaving.'),
+        ),
+      );
+      return;
     }
 
     editorState.reset();
-    // Always pop regardless of save success — user must never be trapped
     if (mounted) Navigator.of(context).pop(_entry);
   }
 
@@ -324,20 +452,21 @@ class _EditorScreenState extends State<EditorScreen> {
           ? _entry.copyWith(clearHeaderImage: true)
           : _entry.copyWith(headerImage: path, headerImageRatio: ratio);
     });
-    _performSave();
+    _scheduleSave();
   }
 
   // ── Block changes ──────────────────────────────────────────────────────────
 
   void _onBlocksChanged(List<EditorBlock> blocks) {
     _blocks = blocks;
+    _bodyChanged = true;
     // Update text alignment from canvas
     final canvasState = _canvasKey.currentState;
     if (canvasState != null) {
       _entry = _entry.copyWith(textAlignment: canvasState.textAlignment);
     }
     // Trigger EditorState auto-save debounce
-    context.read<EditorState>().onContentChanged(plainTextFromBlocks(blocks));
+    _scheduleSave();
   }
 
   // ── Version history ────────────────────────────────────────────────────────
@@ -350,17 +479,63 @@ class _EditorScreenState extends State<EditorScreen> {
           entryId: _entry.id,
           isDark: dark,
           onRestore: (version) {
-            setState(() {
-              _blocks = deserializeBlocks(version.blocksJson);
-              _titleController.text = version.title;
-            });
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Version restored.')),
-            );
+            final blocks = deserializeBlocks(version.blocksJson);
+            if (blocks.isEmpty) return;
+            _titleController.text = version.title;
+            _canvasKey.currentState?.restoreBlocks(blocks);
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('Version restored.')));
           },
         ),
       ),
     );
+  }
+
+  void _showPreview() {
+    final dark = context.read<AppState>().isDarkMode;
+    final preview = _entry.copyWith(
+      title: _titleController.text,
+      blocksJson: serializeBlocks(_blocks),
+    );
+    final form = preview.document.form;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Preview')),
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                if (preview.hasHeaderImage &&
+                    form != LiteraryForm.article &&
+                    form != LiteraryForm.essay)
+                  EntryHeaderImage(
+                    path: preview.headerImage!,
+                    ratio: preview.headerImageRatio,
+                    backgroundColor: AppColors.paper,
+                  ),
+                EntryContent(entry: preview, isDark: dark),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _duplicate() async {
+    final appState = context.read<AppState>();
+    await appState.duplicateEntry(
+      _entry.copyWith(
+        title: _titleController.text,
+        content: _bodyChanged ? literaryPlainText(_blocks) : _entry.content,
+        blocksJson: _bodyChanged ? serializeBlocks(_blocks) : _entry.blocksJson,
+      ),
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Piece duplicated.')));
+    }
   }
 
   // ── Export options sheet ───────────────────────────────────────────────────
@@ -375,7 +550,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     if (!mounted) return;
     final dark = context.read<AppState>().isDarkMode;
-    await ExportSheet.show(context, _entry, dark);
+    await ExportSheet.show(context, _entry, dark, published: _isPublished);
   }
 
   // ── Reflection: Submit privately (writer + origin author only) ────────────
@@ -516,8 +691,10 @@ class _EditorScreenState extends State<EditorScreen> {
                   onHistory: _openVersionHistory,
                   onEntryChanged: (e) {
                     setState(() => _entry = e);
-                    _performSave();
+                    _scheduleSave();
                   },
+                  onPreview: _showPreview,
+                  onDuplicate: _duplicate,
                   onImageExport: _exportAsImage,
                   onPublish: appState.isSanctuaryEnabled &&
                           !_isReflectionEntry &&
@@ -528,8 +705,12 @@ class _EditorScreenState extends State<EditorScreen> {
                   updatingSanctuary: _updatingSanctuary,
                   onUpdateSanctuary: _updateSanctuary,
                   isReflectionEntry: _isReflectionEntry,
-                  onSubmitReflection:
-                      _isReflectionEntry ? _submitReflectionToSanctuary : null,
+                  onSubmitReflection: _isReflectionEntry
+                      ? _submitReflectionToSanctuary
+                      : null,
+                  onSendPrivateReply: _isReflectionEntry
+                      ? () => _runWithBlockingLoader(_submitReflectionPrivately)
+                      : null,
                 ),
 
                 // Scrollable content
@@ -544,23 +725,43 @@ class _EditorScreenState extends State<EditorScreen> {
                         if (_entry.hasHeaderImage)
                           EditorHeaderImage(
                             currentPath: _entry.headerImage,
-                            currentRatio: _entry.headerImageRatio,
+                            currentRatio: '16:9',
                             onImageChanged: _onHeaderImageChanged,
                           ),
 
                         // Title + date
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+                          padding: EdgeInsets.fromLTRB(
+                            Tokens.screenMargin,
+                            _entry.hasHeaderImage
+                                ? Tokens.space24
+                                : Tokens.space32,
+                            Tokens.screenMargin,
+                            0,
+                          ),
                           child: EditorTitleField(
                             controller: _titleController,
                             entry: _entry,
-                            onDateChanged: (_) {},
+                            onDateChanged: (date) {
+                              setState(
+                                () => _entry = _entry.copyWith(
+                                  document: _entry.document.withEntryDate(date),
+                                ),
+                              );
+                              _scheduleSave();
+                            },
+                            onTitleChanged: _scheduleSave,
                           ),
                         ),
 
                         // Block canvas
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+                          padding: const EdgeInsets.fromLTRB(
+                            Tokens.screenMargin,
+                            Tokens.space24,
+                            Tokens.screenMargin,
+                            0,
+                          ),
                           child: EditorCanvas(
                             key: _canvasKey,
                             initialBlocks: _blocks,
@@ -649,6 +850,8 @@ class _EditorBar extends StatelessWidget {
   final VoidCallback onBack;
   final VoidCallback onHistory;
   final ValueChanged<Entry> onEntryChanged;
+  final VoidCallback onPreview;
+  final VoidCallback onDuplicate;
   final VoidCallback? onImageExport;
   final VoidCallback? onPublish;
   final bool isPublished;
@@ -656,6 +859,7 @@ class _EditorBar extends StatelessWidget {
   final VoidCallback? onUpdateSanctuary;
   final bool isReflectionEntry;
   final VoidCallback? onSubmitReflection;
+  final VoidCallback? onSendPrivateReply;
 
   const _EditorBar({
     required this.entry,
@@ -663,6 +867,8 @@ class _EditorBar extends StatelessWidget {
     required this.onBack,
     required this.onHistory,
     required this.onEntryChanged,
+    required this.onPreview,
+    required this.onDuplicate,
     this.onImageExport,
     this.onPublish,
     this.isPublished = false,
@@ -670,6 +876,7 @@ class _EditorBar extends StatelessWidget {
     this.onUpdateSanctuary,
     this.isReflectionEntry = false,
     this.onSubmitReflection,
+    this.onSendPrivateReply,
   });
 
   @override
@@ -686,9 +893,17 @@ class _EditorBar extends StatelessWidget {
             onPressed: onBack,
           ),
           Expanded(
-              child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: _SaveStatus(color: mutedColor))),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _SaveStatus(color: mutedColor),
+            ),
+          ),
+          // Version history
+          IconButton(
+            icon: Icon(Icons.history_rounded, size: 20, color: mutedColor),
+            onPressed: onHistory,
+            tooltip: 'Version history',
+          ),
           if (onPublish != null)
             TextButton(
               onPressed: updatingSanctuary ? null : onPublish,
@@ -698,12 +913,6 @@ class _EditorBar extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       color: AppColors.ink)),
             ),
-          // Version history
-          IconButton(
-            icon: Icon(Icons.history_rounded, size: 20, color: mutedColor),
-            onPressed: onHistory,
-            tooltip: 'Version history',
-          ),
           // Sanctuary sync pill — appears only when entry is published
           if (isPublished)
             GestureDetector(
@@ -759,6 +968,16 @@ class _EditorBar extends StatelessWidget {
           shrinkWrap: true,
           children: [
             const SizedBox(height: 8),
+            if (isReflectionEntry && entry.moodColor != 'reflection')
+              ListTile(
+                leading: const Icon(Icons.send_outlined),
+                title: const Text('Send private reply'),
+                subtitle: const Text('Visible to you and the original author'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onSendPrivateReply?.call();
+                },
+              ),
             // ── Export ────────────────────────────────────────────────────
             // Reflection-specific: Submit to Sanctuary
             if (isReflectionEntry && entry.moodColor != 'reflection')
@@ -789,12 +1008,20 @@ class _EditorBar extends StatelessWidget {
             if (isReflectionEntry) const Divider(height: 1),
 
             ListTile(
-              leading: const Icon(Icons.ios_share_outlined),
-              title: const Text('Share / Export'),
-              subtitle: const Text('Image, PDF, or TXT'),
+              leading: const Icon(Icons.subject_outlined),
+              title: const Text('Literary form'),
+              subtitle: Text(entry.document.form.label),
               onTap: () {
                 Navigator.pop(ctx);
-                onImageExport?.call();
+                _pickLiteraryForm(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.visibility_outlined),
+              title: const Text('Preview'),
+              onTap: () {
+                Navigator.pop(ctx);
+                onPreview();
               },
             ),
 
@@ -834,12 +1061,28 @@ class _EditorBar extends StatelessWidget {
                 },
               ),
             ListTile(
+              leading: const Icon(Icons.ios_share_outlined),
+              title: const Text('Share / Export'),
+              onTap: () {
+                Navigator.pop(ctx);
+                onImageExport?.call();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy_outlined),
+              title: const Text('Duplicate piece'),
+              onTap: () {
+                Navigator.pop(ctx);
+                onDuplicate();
+              },
+            ),
+            ListTile(
               leading: Icon(Icons.delete_outline, color: AppColors.danger),
               title: Text('Delete piece',
                   style: TextStyle(color: AppColors.danger)),
               onTap: () {
                 Navigator.pop(ctx);
-                _confirmDelete(context, appState);
+                _confirmDelete(context);
               },
             ),
             const SizedBox(height: 8),
@@ -847,6 +1090,32 @@ class _EditorBar extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _pickLiteraryForm(BuildContext context) async {
+    final form = await showModalBottomSheet<LiteraryForm>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final form in LiteraryForm.values)
+              ListTile(
+                title: Text(form.label),
+                selected: form == entry.document.form,
+                trailing: form == entry.document.form
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(ctx, form),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (form != null && form != entry.document.form && context.mounted) {
+      onEntryChanged(entry.copyWith(document: entry.document.withForm(form)));
+    }
   }
 
   String? _collectionName(AppState appState) {
@@ -901,33 +1170,10 @@ class _EditorBar extends StatelessWidget {
     );
   }
 
-  void _confirmDelete(BuildContext context, AppState appState) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete piece?'),
-        content: const Text('This piece will be moved to the Bin.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              // If published reflection, also remove from Sanctuary
-              if (entry.moodColor == 'reflection') {
-                await CloudflareService.instance.deleteWriteBack(entry.id);
-              }
-              await appState.deleteEntry(entry.id);
-              if (context.mounted) {
-                Navigator.of(context)
-                  ..pop()
-                  ..pop();
-              }
-            },
-            child: Text('Delete', style: TextStyle(color: AppColors.danger)),
-          ),
-        ],
-      ),
-    );
+  Future<void> _confirmDelete(BuildContext context) async {
+    if (await showDeletePieceDialog(context, entry) && context.mounted) {
+      context.read<EditorState>().reset();
+      Navigator.of(context).pop();
+    }
   }
 }

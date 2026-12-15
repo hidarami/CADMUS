@@ -5,9 +5,9 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:sqflite/sqflite.dart';
 
-import '../data/database_helper.dart';
+import 'backup_store.dart';
+import 'database_helper.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // BACKUP SERVICE
@@ -21,13 +21,6 @@ class BackupService {
   BackupService._();
   static final BackupService instance = BackupService._();
 
-  static const List<String> _tables = [
-    'stories',
-    'entries',
-    'app_log',
-    'entry_versions',
-  ];
-
   // ─────────────────────────────────────────────────────────────────────────
   // EXPORT
   // ─────────────────────────────────────────────────────────────────────────
@@ -38,18 +31,8 @@ class BackupService {
       final backup = <String, dynamic>{
         'version': 2,
         'exportedAt': DateTime.now().toIso8601String(),
-        'tables': <String, dynamic>{},
+        'tables': await readWritingBackup(db),
       };
-
-      for (final table in _tables) {
-        try {
-          final rows = await db.query(table);
-          backup['tables'][table] = rows;
-        } catch (_) {
-          // Table might not exist yet
-          backup['tables'][table] = <Map<String, dynamic>>[];
-        }
-      }
 
       final json = const JsonEncoder.withIndent('  ').convert(backup);
       final dir = await getTemporaryDirectory();
@@ -81,47 +64,10 @@ class BackupService {
         return RestoreResult.error('Backup file not found.');
       }
 
-      final json = await file.readAsString(encoding: utf8);
-      final backup = jsonDecode(json) as Map<String, dynamic>;
-
-      if (backup['tables'] == null) {
-        return RestoreResult.error('Invalid backup format.');
-      }
-
+      final backup = jsonDecode(await file.readAsString(encoding: utf8));
       final db = await DatabaseHelper.instance.database;
-      final tables = backup['tables'] as Map<String, dynamic>;
-
-      await db.transaction((txn) async {
-        // Clear all tables (reverse order for FK constraints)
-        for (final table in _tables.reversed) {
-          try {
-            await txn.delete(table);
-          } catch (e) { debugPrint('[backup_service] $e'); }
-        }
-
-        // Insert all rows
-        for (final table in _tables) {
-          final rows = tables[table] as List<dynamic>? ?? [];
-          for (final row in rows) {
-            try {
-              await txn.insert(
-                table,
-                Map<String, dynamic>.from(row as Map),
-                conflictAlgorithm: ConflictAlgorithm.replace,
-              );
-            } catch (e) { debugPrint('[backup_service] $e'); }
-          }
-        }
-      });
-
-      // Count only the tables Cadmus still knows about. Older backups may
-      // carry a 'todos' table from when tasks existed; it is ignored.
-      int totalRows = 0;
-      for (final table in _tables) {
-        totalRows += (tables[table] as List<dynamic>? ?? const []).length;
-      }
-
-      return RestoreResult.success(totalRows);
+      final count = await restoreWritingBackup(db, backup);
+      return RestoreResult.success(count);
     } catch (e) {
       return RestoreResult.error('Restore failed: $e');
     }

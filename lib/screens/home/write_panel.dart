@@ -6,9 +6,10 @@ import 'package:provider/provider.dart';
 import '../../models/entry.dart';
 import '../../providers/app_state.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/tokens.dart';
 import '../../widgets/staggered_entry.dart';
+import '../editor/editor_screen.dart';
 import '../entry_read/entry_read_screen.dart';
-import '../story/entry_card.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WRITE PANEL — the Home tab
@@ -30,7 +31,8 @@ class WritePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
     final dark = appState.isDarkMode;
-    final pieces = appState.pieces;
+    final pieces = [...appState.pieces]
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final textColor = dark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
     final topPad = MediaQuery.of(context).padding.top;
@@ -77,13 +79,18 @@ class WritePanel extends StatelessWidget {
         else ...[
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 36, 24, 8),
+              padding: const EdgeInsets.fromLTRB(
+                Tokens.screenMargin,
+                Tokens.space40,
+                Tokens.screenMargin,
+                Tokens.relatedSpacing,
+              ),
               child: Text(
                 'RECENT',
                 style: GoogleFonts.inter(
-                  fontSize: 11,
+                  fontSize: Tokens.uppercaseLabel,
                   fontWeight: FontWeight.w600,
-                  letterSpacing: 1.6,
+                  letterSpacing: Tokens.uppercaseTracking,
                   color: mutedColor,
                 ),
               ),
@@ -93,10 +100,14 @@ class WritePanel extends StatelessWidget {
             delegate: SliverChildBuilderDelegate(
               (context, i) => StaggeredEntry(
                 delay: Duration(milliseconds: (i < 8 ? i : 8) * 45),
-                child: EntryCard(
+                child: _RecentPiece(
                   entry: pieces[i],
-                  index: i,
                   onTap: () => _open(context, pieces[i]),
+                  onEdit: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => EditorScreen(entry: pieces[i]),
+                    ),
+                  ),
                 ),
               ),
               childCount: pieces.length,
@@ -106,6 +117,81 @@ class WritePanel extends StatelessWidget {
 
         SliverToBoxAdapter(child: SizedBox(height: botPad + 120)),
       ],
+    );
+  }
+}
+
+class _RecentPiece extends StatelessWidget {
+  const _RecentPiece({
+    required this.entry,
+    required this.onTap,
+    required this.onEdit,
+  });
+
+  final Entry entry;
+  final VoidCallback onTap;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    final words = RegExp(r'\S+').allMatches(entry.content).length;
+    final minutes = (words / 200).ceil().clamp(1, 999);
+    final date = DateFormat.yMMMd().format(entry.updatedAt);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Tokens.screenMargin),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: onTap,
+            onLongPress: onEdit,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Tokens.space20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.displayTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.crimsonPro(
+                      fontSize: Tokens.feedTitle,
+                      fontWeight: FontWeight.w700,
+                      color: ink,
+                    ),
+                  ),
+                  if (entry.displayPreview().isNotEmpty) ...[
+                    const SizedBox(height: Tokens.titleDescriptionSpacing),
+                    Text(
+                      entry.displayPreview(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: Tokens.interfaceLabel,
+                        color: ink.withValues(alpha: Tokens.secondaryOpacity),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: Tokens.relatedSpacing),
+                  Text(
+                    '$date · $minutes min read',
+                    style: GoogleFonts.inter(
+                      fontSize: Tokens.metadata,
+                      color: ink.withValues(alpha: Tokens.metadataOpacity),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Divider(
+            height: Tokens.dividerWidth,
+            thickness: Tokens.dividerWidth,
+            color: ink.withValues(alpha: Tokens.borderOpacity),
+          ),
+        ],
+      ),
     );
   }
 }

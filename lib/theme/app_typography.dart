@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
+import 'tokens.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // APP TYPOGRAPHY
@@ -16,46 +17,46 @@ class AppTypography {
   /// Story / panel title — 36pt bold serif
   // Crimson Pro for all titles — warmer, more personal, editorial
   static TextStyle storyTitle(Color color) => GoogleFonts.crimsonPro(
-        fontSize: 36,
-        fontWeight: FontWeight.w700,
-        color: color,
-        height: 1.15,
-      );
+    fontSize: Tokens.screenHeading,
+    fontWeight: FontWeight.w700,
+    color: color,
+    height: 1.15,
+  );
 
-  /// Entry title in read-only view — 36pt bold, left-aligned
+  /// Entry title in read-only view.
   static TextStyle entryTitle(Color color) => GoogleFonts.crimsonPro(
-        fontSize: 36,
-        fontWeight: FontWeight.w700,
-        color: color,
-        height: 1.15,
-      );
+    fontSize: Tokens.pieceTitle,
+    fontWeight: FontWeight.w700,
+    color: color,
+    height: 1.15,
+  );
 
   /// Entry title in editor — 32pt bold
   static TextStyle editorTitle(Color color) => GoogleFonts.crimsonPro(
-        fontSize: 32,
-        fontWeight: FontWeight.w700,
-        color: color,
-        height: 1.2,
-      );
+    fontSize: Tokens.pieceTitle,
+    fontWeight: FontWeight.w700,
+    color: color,
+    height: 1.2,
+  );
 
   /// Entry title in card preview — 22pt bold italic
   static TextStyle entryCardTitle(Color color) => GoogleFonts.crimsonPro(
-        fontSize: 22,
-        fontWeight: FontWeight.w700,
-        fontStyle: FontStyle.italic,
-        color: color,
-        height: 1.3,
-      );
+    fontSize: Tokens.feedTitle,
+    fontWeight: FontWeight.w700,
+    fontStyle: FontStyle.italic,
+    color: color,
+    height: 1.3,
+  );
 
   // ── Source Serif 4 (Serif — body text) ─────────────────────────────────────
 
-  /// Entry body in read-only and editor — 18pt regular, line height 1.65
+  /// Default literary body text.
   static TextStyle entryBody(Color color) => GoogleFonts.sourceSerif4(
-        fontSize: 18,
-        fontWeight: FontWeight.w400,
-        color: color,
-        height: 1.65,
-      );
+    fontSize: Tokens.literaryBody,
+    fontWeight: FontWeight.w400,
+    color: color,
+    height: Tokens.literaryLineHeight,
+  );
 
   /// Story description — 16pt italic, muted
   static TextStyle storyDescription(Color color) => GoogleFonts.crimsonPro(
@@ -90,12 +91,7 @@ class AppTypography {
 
   // ── Inter (Sans-serif — UI labels and system text) ────────────────────────
 
-  /// Panel / section header — 28pt bold sans
-  static TextStyle panelHeader(Color color) => GoogleFonts.inter(
-        fontSize: 28,
-        fontWeight: FontWeight.w700,
-        color: color,
-      );
+  static TextStyle panelHeader(Color color) => storyTitle(color);
 
   /// Panel subtitle / tagline — 14pt regular sans, italic
   static TextStyle panelSubtitle(Color color) => GoogleFonts.inter(

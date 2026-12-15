@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_colors.dart';
 import 'app_typography.dart';
+import 'tokens.dart';
 import 'motion.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -56,14 +57,14 @@ class AppTheme {
       scaffoldBackgroundColor: bg,
       colorScheme: ColorScheme(
         brightness: dark ? Brightness.dark : Brightness.light,
-        primary: AppColors.accent,
-        onPrimary: Colors.white,
-        secondary: AppColors.ink,
-        onSecondary: AppColors.textLight,
+        primary: text,
+        onPrimary: bg,
+        secondary: text,
+        onSecondary: bg,
         surface: bg,
         onSurface: text,
-        error: AppColors.danger,
-        onError: Colors.white,
+        error: text,
+        onError: bg,
       ),
       textTheme: AppTypography.textTheme(dark),
 
@@ -80,12 +81,12 @@ class AppTheme {
       ),
 
       // ── Icon ─────────────────────────────────────────────────────────────
-      iconTheme: IconThemeData(color: muted, size: 22),
+      iconTheme: IconThemeData(color: muted, size: Tokens.iconSize),
 
       // ── Divider ──────────────────────────────────────────────────────────
       dividerTheme: DividerThemeData(
         color: divider,
-        thickness: 0.5,
+        thickness: Tokens.dividerWidth,
         space: 0,
       ),
 
@@ -103,7 +104,7 @@ class AppTheme {
         shape: const RoundedSuperellipseBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        modalElevation: 8,
+        modalElevation: 0,
       ),
 
       // ── Input Decoration ─────────────────────────────────────────────────

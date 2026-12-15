@@ -2,11 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/labels.dart';
 import '../../models/published_entry.dart';
+import 'editorial_entry_row.dart';
 import '../../providers/community_state.dart';
 import '../../services/cloudflare_service.dart';
 import '../../services/image_service.dart';
@@ -384,7 +384,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   itemCount: publications.length,
                   itemBuilder: (ctx, i) => Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                    child: _ProfileEntryTile(
+                    child: EditorialEntryRow(
                       entry: publications[i],
                       onTap: () => _openEntry(publications[i]),
                     ),
@@ -401,7 +401,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   itemCount: bookmarked.length,
                   itemBuilder: (ctx, i) => Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                    child: _ProfileEntryTile(
+                    child: EditorialEntryRow(
                       entry: bookmarked[i],
                       onTap: () => _openEntryFull(bookmarked[i]),
                     ),
@@ -491,111 +491,6 @@ class _StatItem extends StatelessWidget {
           textAlign: TextAlign.center,
         ),
       ],
-    );
-  }
-}
-
-// ── Publication / saved tile ─────────────────────────────────────────────────
-
-class _ProfileEntryTile extends StatelessWidget {
-  final PublishedEntry entry;
-  final VoidCallback onTap;
-
-  const _ProfileEntryTile({required this.entry, required this.onTap});
-
-  String _readTime(String content) {
-    if (content.isEmpty) return '1 min read';
-    final words =
-        content.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
-    return '${(words / 200).ceil().clamp(1, 99)} min read';
-  }
-
-  String _relDate(DateTime dt) {
-    final diff = DateTime.now().difference(dt);
-    if (diff.inDays == 0) return 'Today';
-    if (diff.inDays == 1) return 'Yesterday';
-    if (diff.inDays < 7) return '${diff.inDays}d ago';
-    return DateFormat('MMM d').format(dt);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = AppColors.ink;
-    final muted = ink.withValues(alpha: 0.58);
-    final hasImage = entry.headerImage != null &&
-        entry.headerImage!.isNotEmpty &&
-        File(entry.headerImage!).existsSync();
-
-    return Surface(
-      radius: 16,
-      padding: const EdgeInsets.all(14),
-      onTap: onTap,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: SizedBox(
-              width: 58,
-              height: 58,
-              child: hasImage
-                  ? Image.file(File(entry.headerImage!), fit: BoxFit.cover)
-                  : Container(
-                      color: ink.withValues(alpha: 0.06),
-                      child: Icon(Icons.auto_stories_outlined,
-                          color: muted, size: 22),
-                    ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (entry.category != null && entry.category!.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: Text(
-                      entry.category!.toUpperCase(),
-                      style: GoogleFonts.inter(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        color: muted,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                  ),
-                Text(
-                  entry.title.isEmpty ? 'Untitled' : entry.title,
-                  style: GoogleFonts.crimsonPro(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: ink,
-                    height: 1.2,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (entry.content.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    entry.preview(80),
-                    style: GoogleFonts.inter(
-                        fontSize: 12, color: muted, height: 1.4),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-                const SizedBox(height: 5),
-                Text(
-                  '${_readTime(entry.content)}  ·  ${_relDate(entry.createdAt)}  ·  ${entry.clapCount} appreciations',
-                  style: GoogleFonts.inter(fontSize: 11, color: muted),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

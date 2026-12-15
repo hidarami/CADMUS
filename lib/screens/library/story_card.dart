@@ -11,7 +11,7 @@ import '../../providers/app_state.dart';
 import '../../services/image_service.dart';
 import '../../services/permission_service.dart';
 import '../../theme/app_colors.dart';
-import '../../theme/motion.dart';
+import '../../theme/tokens.dart';
 import '../story_cover.dart';
 import 'collection_screen.dart';
 
@@ -36,118 +36,98 @@ class StoryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
     final dark = appState.isDarkMode;
-    final hasCover = (story.coverImage ?? '').isNotEmpty;
-    final textColor = dark ? AppColors.textDark : AppColors.textLight;
-    final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
-    final cardBg = dark ? AppColors.black : AppColors.white;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Surface(
-        radius: 18,
-        color: cardBg,
-        onTap: () async {
-          final appState = context.read<AppState>();
-          final navigator = Navigator.of(context);
-          await appState.selectStory(story);
-          navigator.push(
-            MaterialPageRoute(builder: (_) => const CollectionScreen()),
-          );
-        },
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Thumbnail (only when the collection has cover art) ───────
-            if (hasCover)
-              StoryCoverWidget(
-                storyTitle: story.title,
-                imagePath: story.coverImage,
-                width: 110,
-                height: 130,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  bottomLeft: Radius.circular(16),
+    final ink = dark ? AppColors.textDark : AppColors.textLight;
+    final muted = ink.withValues(alpha: Tokens.metadataOpacity);
+    return Column(
+      children: [
+        InkWell(
+          onTap: () async {
+            await appState.selectStory(story);
+            if (context.mounted) {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const CollectionScreen()),
+              );
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: Tokens.space16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StoryCoverWidget(
+                  storyTitle: story.title,
+                  imagePath: story.coverImage,
+                  width: 88,
+                  height: 116,
+                  borderRadius: BorderRadius.zero,
                 ),
-              ),
-
-            // ── Content ──────────────────────────────────────────────────
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            story.title,
-                            style: GoogleFonts.crimsonPro(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: textColor,
-                              height: 1.2,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                const SizedBox(width: Tokens.space16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        story.type.label.toUpperCase(),
+                        style: GoogleFonts.inter(
+                          fontSize: Tokens.uppercaseLabel,
+                          letterSpacing: Tokens.uppercaseTracking,
+                          color: muted,
                         ),
-                        GestureDetector(
-                          onTap: () => _showOptions(context),
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Align(
-                              alignment: Alignment.topRight,
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 2, right: 2),
-                                child: Icon(Icons.more_horiz,
-                                    size: 18,
-                                    color: mutedColor.withValues(alpha: 0.5)),
-                              ),
+                      ),
+                      const SizedBox(height: Tokens.titleDescriptionSpacing),
+                      Text(
+                        story.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.crimsonPro(
+                          fontSize: Tokens.feedTitle,
+                          fontWeight: FontWeight.w700,
+                          color: ink,
+                        ),
+                      ),
+                      if (story.description.isNotEmpty) ...[
+                        const SizedBox(height: Tokens.titleDescriptionSpacing),
+                        Text(
+                          story.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            fontSize: Tokens.interfaceLabel,
+                            color: ink.withValues(
+                              alpha: Tokens.secondaryOpacity,
                             ),
                           ),
                         ),
                       ],
-                    ),
-
-                    if (story.description.isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        story.description,
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          color: mutedColor,
-                          height: 1.45,
+                      const SizedBox(height: Tokens.relatedSpacing),
+                      FutureBuilder<int>(
+                        future: EntryDao.instance.countByStory(story.id),
+                        builder: (context, snapshot) => Text(
+                          '${Labels.pieceCount(snapshot.data ?? 0)} · ${_relativeTime(story.updatedAt)}',
+                          style: GoogleFonts.inter(
+                            fontSize: Tokens.metadata,
+                            color: muted,
+                          ),
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
-
-                    const SizedBox(height: 10),
-
-                    FutureBuilder<int>(
-                      future: EntryDao.instance.countByStory(story.id),
-                      builder: (context, snapshot) {
-                        final count = snapshot.data ?? 0;
-                        return Text(
-                          '${Labels.pieceCount(count)}  ·  Last edited ${_relativeTime(story.updatedAt)}',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: mutedColor.withValues(alpha: 0.7),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                IconButton(
+                  tooltip: 'Collection options',
+                  onPressed: () => _showOptions(context),
+                  icon: const Icon(Icons.more_horiz),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+        Divider(
+          height: Tokens.dividerWidth,
+          thickness: Tokens.dividerWidth,
+          color: ink.withValues(alpha: Tokens.borderOpacity),
+        ),
+      ],
     );
   }
 

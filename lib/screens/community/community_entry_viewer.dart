@@ -4,7 +4,6 @@
 // upcoming comments redesign instead of being deleted.
 // ignore_for_file: unused_element, unused_element_parameter
 
-import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -24,9 +23,12 @@ import '../../providers/community_state.dart';
 import '../../services/cloudflare_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/motion.dart';
-import '../../theme/app_typography.dart';
+import '../../theme/tokens.dart';
+import '../../models/document_metadata.dart';
+import '../settings/reading_appearance_sheet.dart';
 import '../editor/editor_canvas.dart';
 import '../entry_read/entry_header_image.dart' show headerHeightForRatio;
+import '../entry_read/reading_controls.dart';
 import '../../widgets/shared_widgets.dart';
 import '../../widgets/share/share_sheet.dart';
 import '../../widgets/action_pill.dart';
@@ -57,13 +59,10 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
   final _commentCtrl = TextEditingController();
   final bool _commentAnon = false;
   bool _submittingComment = false;
-  bool _pillVisible = true;
-  Timer? _hideTimer;
+  final _readingControls = ReadingControls();
   final ScrollController _scrollCtrl = ScrollController();
   final _readProgress = ValueNotifier<double>(0);
   bool _hasClapped = false;
-  String? _viewerFontName;
-  double _viewerFontScale = 1.0;
   final double _imageBrightness = 1.0;
   bool _isBookmarked = false;
   List<Map<String, dynamic>> _reflections = [];
@@ -89,7 +88,6 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     _hasClapped = _entry.hasClapped;
     _clapCount = _entry.clapCount;
     _commentCount = _entry.commentCount;
-    _schedulePillHide();
     _scrollCtrl.addListener(_onScroll);
     _loadBookmark();
     _loadReflections();
@@ -102,7 +100,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
   void dispose() {
     _commentCtrl.dispose();
     _replyCtrl.dispose();
-    _hideTimer?.cancel();
+    _readingControls.dispose();
     _readProgress.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -132,18 +130,13 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
             .recordProgress(_entry.id, progress, entry: _entry);
       }
     }
-    // Show pill on scroll
-    if (!_pillVisible) {
-      setState(() => _pillVisible = true);
-      _schedulePillHide();
+    if (_scrollCtrl.hasClients) {
+      _readingControls.updateOffset(
+        _scrollCtrl.offset
+            .clamp(0.0, _scrollCtrl.position.maxScrollExtent)
+            .toDouble(),
+      );
     }
-  }
-
-  void _schedulePillHide() {
-    _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _pillVisible = false);
-    });
   }
 
   Future<void> _loadComments() async {
@@ -259,159 +252,11 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => SanctuaryShareSheet(
-          entry: _entry,
-          published: true,
-          isDark: dark,
-          profileImagePath: _entry.isOwner ? profileImagePath : null),
-    );
-  }
-
-  /// The Aa sheet: live preview of this piece in the candidate font and
-  /// size. Changes apply to the reader behind the sheet as you choose.
-  void _showFontPicker(BuildContext ctx) {
-    final dark = ctx.read<AppState>().isDarkMode;
-    final bg = dark ? AppColors.black : AppColors.white;
-    final textColor = dark ? AppColors.textDark : AppColors.textLight;
-    final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
-    final preview = _entry.preview(240);
-    showModalBottomSheet<void>(
-      context: ctx,
-      backgroundColor: bg,
-      shape: const RoundedSuperellipseBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        entry: _entry,
+        published: true,
+        isDark: dark,
+        profileImagePath: _entry.isOwner ? profileImagePath : null,
       ),
-      builder: (sheetCtx) {
-        var font = _viewerFontName ?? ctx.read<AppState>().preferredFont;
-        var scale = _viewerFontScale;
-        return StatefulBuilder(
-          builder: (context, setSheetState) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 12),
-                Center(
-                    child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                            color: mutedColor.withValues(alpha: 0.3),
-                            borderRadius: BorderRadius.circular(2)))),
-                const SizedBox(height: 14),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Row(
-                    children: [
-                      Text('Aa',
-                          style: GoogleFonts.crimsonPro(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700,
-                              color: textColor)),
-                      const SizedBox(width: 10),
-                      Text('Reading',
-                          style: GoogleFonts.inter(
-                              fontSize: 13, color: mutedColor)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // Live preview of this piece.
-                Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 24),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: dark
-                        ? Colors.white.withValues(alpha: 0.05)
-                        : Colors.black.withValues(alpha: 0.03),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text(
-                    preview.isEmpty ? 'Start writing…' : preview,
-                    style: AppTypography.bodyTextFor(font, textColor,
-                        size: 17 * scale, height: 1.65),
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                // Font choices (curated shortlist).
-                SizedBox(
-                  height: 38,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    itemCount: AppTypography.curatedReadingFonts.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
-                    itemBuilder: (_, i) {
-                      final key = AppTypography.curatedReadingFonts[i];
-                      final selected = key == font;
-                      final name = AppTypography.fontDisplayNames[key] ?? key;
-                      return GestureDetector(
-                        onTap: () {
-                          setSheetState(() => font = key);
-                          setState(() => _viewerFontName = key);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color:
-                                selected ? AppColors.ink : Colors.transparent,
-                            borderRadius: BorderRadius.circular(99),
-                            border: Border.all(
-                              color: selected
-                                  ? AppColors.ink
-                                  : AppColors.ink.withValues(alpha: 0.25),
-                            ),
-                          ),
-                          child: Text(
-                            name,
-                            style: AppTypography.bodyTextFor(
-                              key,
-                              selected ? AppColors.paper : textColor,
-                              size: 13,
-                              height: 1.2,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Size.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
-                  child: Row(
-                    children: [
-                      Text('A',
-                          style: GoogleFonts.inter(
-                              fontSize: 12, color: mutedColor)),
-                      Expanded(
-                        child: Slider(
-                          value: scale,
-                          min: 0.9,
-                          max: 1.35,
-                          divisions: 9,
-                          activeColor: AppColors.accent,
-                          onChanged: (v) {
-                            setSheetState(() => scale = v);
-                            setState(() => _viewerFontScale = v);
-                          },
-                        ),
-                      ),
-                      Text('A',
-                          style: GoogleFonts.inter(
-                              fontSize: 18, color: mutedColor)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -599,11 +444,11 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.watch<AppState>().isDarkMode;
+    final settings = context.watch<AppState>();
+    final dark = settings.isDarkMode;
     final bg = context.watch<PaletteState>().backgroundFor(dark);
     final textColor = AppColors.readableText(bg);
     final mutedColor = AppColors.readableMuted(bg);
-    final fontName = _viewerFontName ?? context.watch<AppState>().preferredFont;
     final bottomPad = MediaQuery.of(context).padding.bottom;
     final topPad = MediaQuery.of(context).padding.top;
     final divColor = dark ? AppColors.dividerDark : AppColors.dividerLight;
@@ -613,7 +458,74 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     final imageH = headerHeightForRatio(
         MediaQuery.of(context).size.width, _entry.headerImageRatio);
 
+    final article =
+        _entry.literaryForm == LiteraryForm.article ||
+        _entry.literaryForm == LiteraryForm.essay;
+    final journal = _entry.literaryForm == LiteraryForm.journal ||
+        _entry.literaryForm == LiteraryForm.diary;
+    final letter = _entry.literaryForm == LiteraryForm.letter;
+    final literaryDate = _entry.entryDate ?? _entry.createdAt;
+    Widget cover() => ReadingCover(
+      child: Builder(
+        builder: (_) {
+          final file = File(_entry.headerImage!);
+          if (!file.existsSync()) {
+            return SizedBox(height: topPad + 64);
+          }
+          // ColorFiltered lets the brightness slider affect the image.
+          // 'full' ratio (imageH == null): show at natural aspect,
+          // uncropped, instead of forcing a locked box.
+          return Stack(
+            children: [
+              ColorFiltered(
+                colorFilter: ColorFilter.matrix([
+                  _imageBrightness,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  _imageBrightness,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  _imageBrightness,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  1,
+                  0,
+                ]),
+                child: imageH == null
+                    ? Image.file(
+                        file,
+                        width: double.infinity,
+                        fit: BoxFit.fitWidth,
+                        alignment: Alignment.topCenter,
+                        errorBuilder: (_, __, ___) =>
+                            SizedBox(height: topPad + 64),
+                      )
+                    : Image.file(
+                        file,
+                        width: double.infinity,
+                        height: imageH,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            SizedBox(height: topPad + 64),
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
     return GestureDetector(
+      onTap: _readingControls.reveal,
       onHorizontalDragEnd: (d) {
         // Right swipe also returns to the previous page.
         if ((d.primaryVelocity ?? 0) > 300) Navigator.of(context).pop();
@@ -629,76 +541,80 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // ── Header image — full-bleed at top of scroll ──────────────
-                  if (hasHeaderImage)
-                    ReadingCover(child: Builder(builder: (_) {
-                      final file = File(_entry.headerImage!);
-                      if (!file.existsSync()) {
-                        return SizedBox(height: topPad + 64);
-                      }
-                      // ColorFiltered lets the brightness slider affect the image.
-                      // 'full' ratio (imageH == null): show at natural aspect,
-                      // uncropped, instead of forcing a locked box.
-                      return Stack(
-                        children: [
-                          ColorFiltered(
-                            colorFilter: ColorFilter.matrix([
-                              _imageBrightness,
-                              0,
-                              0,
-                              0,
-                              0,
-                              0,
-                              _imageBrightness,
-                              0,
-                              0,
-                              0,
-                              0,
-                              0,
-                              _imageBrightness,
-                              0,
-                              0,
-                              0,
-                              0,
-                              0,
-                              1,
-                              0,
-                            ]),
-                            child: imageH == null
-                                ? Image.file(
-                                    file,
-                                    width: double.infinity,
-                                    fit: BoxFit.fitWidth,
-                                    alignment: Alignment.topCenter,
-                                    errorBuilder: (_, __, ___) =>
-                                        SizedBox(height: topPad + 64),
-                                  )
-                                : Image.file(
-                                    file,
-                                    width: double.infinity,
-                                    height: imageH,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) =>
-                                        SizedBox(height: topPad + 64),
-                                  ),
-                          ),
-                        ],
-                      );
-                    }))
+                  if (hasHeaderImage && !article)
+                    cover()
                   else
                     // Status-bar spacer when there is no header image
                     SizedBox(height: topPad + 60),
 
-                  // Title
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-                    child: Text(
-                      _entry.title.isEmpty ? 'Untitled' : _entry.title,
-                      style: GoogleFonts.crimsonPro(
-                        fontSize: 34,
-                        fontWeight: FontWeight.w700,
-                        color: textColor,
-                        height: 1.15,
-                        letterSpacing: -0.3,
+                  if (article)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        settings.readingMargin,
+                        20,
+                        settings.readingMargin,
+                        0,
+                      ),
+                      child: Text(
+                        [_entry.category, _entry.literaryForm.label]
+                            .whereType<String>()
+                            .where((label) => label.isNotEmpty)
+                            .join(' · ')
+                            .toUpperCase(),
+                        style: GoogleFonts.inter(
+                          fontSize: Tokens.uppercaseLabel,
+                          letterSpacing: Tokens.uppercaseTracking,
+                          color: mutedColor,
+                        ),
+                      ),
+                    ),
+
+                  if (journal || letter)
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.symmetric(horizontal: settings.readingMargin),
+                      child: Column(
+                        crossAxisAlignment: letter
+                            ? CrossAxisAlignment.end
+                            : CrossAxisAlignment.start,
+                        children: [
+                          if (journal)
+                            Text(DateFormat.EEEE().format(literaryDate),
+                              style: GoogleFonts.crimsonPro(
+                                fontSize: Tokens.screenHeading, color: textColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          Text(DateFormat.yMMMMd().format(literaryDate),
+                            style: GoogleFonts.inter(
+                              fontSize: Tokens.interfaceLabel, color: mutedColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (_entry.title.trim().isNotEmpty)
+                    Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      settings.readingMargin,
+                      20,
+                      settings.readingMargin,
+                      0,
+                    ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Text(
+                        _entry.title,
+                        textAlign: _entry.literaryForm == LiteraryForm.poetry
+                            ? TextAlign.center
+                            : TextAlign.start,
+                        style: GoogleFonts.crimsonPro(
+                          fontSize: journal ? 24 : (article ? 34 : Tokens.pieceTitle),
+                          fontWeight: FontWeight.w700,
+                          color: textColor,
+                          height: 1.15,
+                          letterSpacing: -0.3,
+                        ),
                       ),
                     ),
                   ),
@@ -753,7 +669,9 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${_readTime(_entry.content)}  ·  ${_formatDate(_entry.createdAt)}',
+                                  journal || letter
+                                      ? _readTime(_entry.content)
+                                      : '${_readTime(_entry.content)}  ·  ${_formatDate(literaryDate)}',
                                   style: GoogleFonts.inter(
                                     fontSize: 12,
                                     color: mutedColor,
@@ -825,6 +743,17 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                     ),
                   ],
 
+                  if (hasHeaderImage && article)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        settings.readingMargin,
+                        24,
+                        settings.readingMargin,
+                        0,
+                      ),
+                      child: cover(),
+                    ),
+
                   // Thin divider
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
@@ -833,8 +762,13 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
 
                   // Body content
                   Padding(
-                    padding: EdgeInsets.fromLTRB(24, 24, 24, bottomPad + 100),
-                    child: _buildBody(dark, fontName),
+                    padding: EdgeInsets.fromLTRB(
+                      settings.readingMargin,
+                      24,
+                      settings.readingMargin,
+                      bottomPad + 100,
+                    ),
+                    child: _buildBody(dark, settings),
                   ),
 
                   // Reflections section (Write Backs) — always shown
@@ -918,36 +852,45 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
             Positioned(
               top: topPad + 6,
               left: 14,
-              child: IconButton.filled(
-                tooltip: 'Back',
-                onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.arrow_back_rounded, size: 20),
+              child: ReadingControlsFade(
+                controls: _readingControls,
+                child: IconButton.filled(
+                  tooltip: 'Back',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                ),
               ),
             ),
             Positioned(
               top: topPad + 8,
               right: 14,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _NavIconButton(
-                    icon: _isBookmarked
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    active: _isBookmarked,
-                    onTap: _handleBookmark,
-                  ),
-                  const SizedBox(width: 8),
-                  _NavIconButton(
-                    icon: Icons.text_fields_rounded,
-                    onTap: () => _showFontPicker(context),
-                  ),
-                  const SizedBox(width: 8),
-                  _NavIconButton(
-                    icon: Icons.more_horiz,
-                    onTap: () => _showMoreMenu(context),
-                  ),
-                ],
+              child: ReadingControlsFade(
+                controls: _readingControls,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _NavIconButton(
+                      icon: _isBookmarked
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      active: _isBookmarked,
+                      label: _isBookmarked ? 'Remove bookmark' : 'Bookmark',
+                      onTap: _handleBookmark,
+                    ),
+                    const SizedBox(width: 8),
+                    _NavIconButton(
+                      icon: Icons.text_fields_rounded,
+                      label: 'Reading appearance',
+                      onTap: () => showReadingAppearance(context),
+                    ),
+                    const SizedBox(width: 8),
+                    _NavIconButton(
+                      icon: Icons.more_horiz,
+                      label: 'More reading options',
+                      onTap: () => _showMoreMenu(context),
+                    ),
+                  ],
+                ),
               ),
             ),
 
@@ -956,27 +899,24 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
               bottom: bottomPad + 28,
               left: 0,
               right: 0,
-              child: AnimatedOpacity(
-                opacity: _pillVisible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 400),
-                curve: const SpringCurve(),
-                child: IgnorePointer(
-                  ignoring: !_pillVisible,
-                  child: Center(
-                    child: ActionPill(
-                      hasClapped: _hasClapped,
-                      onClap: _handleClap,
-                      onWriteBack: _writeBackData != null &&
-                              (_writeBackData!['is_private'] as bool? ?? false)
-                          ? null
-                          : _openWriteBack,
-                      onShare: _handleShare,
-                      // Original entries have no respond action — only
-                      // reflections (public or private) can be responded to.
-                      onRespond: _writeBackData != null ? _toggleReplies : null,
-                      respondActive:
-                          _writeBackData != null ? _repliesOpen : false,
-                    ),
+              child: ReadingControlsFade(
+                controls: _readingControls,
+                child: Center(
+                  child: ActionPill(
+                    hasClapped: _hasClapped,
+                    onClap: _handleClap,
+                    onWriteBack:
+                        _writeBackData != null &&
+                            (_writeBackData!['is_private'] as bool? ?? false)
+                        ? null
+                        : _openWriteBack,
+                    onShare: _handleShare,
+                    // Original entries have no respond action — only
+                    // reflections (public or private) can be responded to.
+                    onRespond: _writeBackData != null ? _toggleReplies : null,
+                    respondActive: _writeBackData != null
+                        ? _repliesOpen
+                        : false,
                   ),
                 ),
               ),
@@ -987,7 +927,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     );
   }
 
-  Widget _buildBody(bool dark, String fontName) {
+  Widget _buildBody(bool dark, AppState settings) {
     if (_entry.blocksJson != null && _entry.blocksJson!.isNotEmpty) {
       // ReflectionHeaderBlock is already rendered as ReflectionOnCard above —
       // filter it out here to prevent a duplicate card in the body.
@@ -998,8 +938,10 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
         blocks: blocks,
         isDark: dark,
         textAlignment: 'left',
-        fontName: fontName,
-        fontScale: _viewerFontScale,
+        fontName: settings.preferredFont,
+        fontScale: settings.readingSize / Tokens.literaryBody,
+        lineHeight: settings.readingLineHeight,
+        form: _entry.literaryForm,
         onTapInspirationReflection: (id) =>
             ReflectionViewer.openById(context, id),
       );
@@ -1015,11 +957,13 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
 
 class _NavIconButton extends StatelessWidget {
   final IconData icon;
+  final String label;
   final VoidCallback onTap;
   final bool active;
 
   const _NavIconButton({
     required this.icon,
+    required this.label,
     required this.onTap,
     this.active = false,
   });
@@ -1029,24 +973,36 @@ class _NavIconButton extends StatelessWidget {
     // Active state uses theme accent; inactive uses white over blurred bg
     final accentColor = context.watch<PaletteState>().accentColor;
     final iconColor = active ? accentColor : Colors.white;
-    return GestureDetector(
-      onTap: onTap,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.28),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.22),
-                width: 0.5,
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox.square(
+            dimension: Tokens.minimumControlSize,
+            child: Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.28),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        width: 0.5,
+                      ),
+                    ),
+                    child: Icon(icon, size: 15, color: iconColor),
+                  ),
+                ),
               ),
             ),
-            child: Icon(icon, size: 15, color: iconColor),
           ),
         ),
       ),

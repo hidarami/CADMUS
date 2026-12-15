@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import 'entry.dart';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // EDITOR BLOCKS
 // Block-based content model. Every piece of content in an entry is a block.
@@ -25,6 +27,16 @@ enum BlockType {
   checklistItem,
   bulletList,
   reflectionHeader,
+  verse,
+  stanza,
+  chapter,
+  sceneBreak,
+  footnote,
+  pageBreak,
+  dialogue,
+  character,
+  sceneHeading,
+  legacyMarkdown,
 }
 
 // ── Format attributes for inline rich text ────────────────────────────────────
@@ -137,10 +149,12 @@ class FormatRange {
       };
 
   factory FormatRange.fromMap(Map<String, dynamic> m) => FormatRange(
-        start: m['start'] as int,
-        end: m['end'] as int,
-        attrs: FormatAttrs.fromMap(m['attrs'] as Map<String, dynamic>),
-      );
+    start: m['start'] as int,
+    end: m['end'] as int,
+    attrs: FormatAttrs.fromMap(m['attrs'] as Map<String, dynamic>),
+  );
+
+  FormatRange copy() => FormatRange(start: start, end: end, attrs: attrs);
 }
 
 // ── Base block ────────────────────────────────────────────────────────────────
@@ -159,12 +173,23 @@ abstract class EditorBlock {
       (t) => t.name == typeStr,
       orElse: () => BlockType.text,
     );
+    if (type == BlockType.text && typeStr != type.name) {
+      return UnknownBlock(map);
+    }
     switch (type) {
       case BlockType.text:
       case BlockType.heading1:
       case BlockType.heading2:
       case BlockType.heading3:
       case BlockType.quote:
+      case BlockType.verse:
+      case BlockType.stanza:
+      case BlockType.chapter:
+      case BlockType.footnote:
+      case BlockType.dialogue:
+      case BlockType.character:
+      case BlockType.sceneHeading:
+      case BlockType.legacyMarkdown:
         return TextBlock.fromMap(map);
       case BlockType.image:
       case BlockType.unsplashImage:
@@ -178,6 +203,8 @@ abstract class EditorBlock {
       case BlockType.codeBlock:
         return CodeBlock.fromMap(map);
       case BlockType.divider:
+      case BlockType.sceneBreak:
+      case BlockType.pageBreak:
         return DividerBlock.fromMap(map);
       case BlockType.checklistItem:
         return ChecklistBlock.fromMap(map);
@@ -189,38 +216,55 @@ abstract class EditorBlock {
   }
 }
 
+/// Keeps an unrecognized block intact when a newer document is opened by
+/// an older editor.
+class UnknownBlock extends EditorBlock {
+  UnknownBlock(Map<String, dynamic> data)
+    : _data = Map.unmodifiable(data),
+      super(id: data['id'] as String, type: BlockType.text);
+
+  final Map<String, dynamic> _data;
+
+  @override
+  Map<String, dynamic> toMap() => Map.of(_data);
+}
+
 // ── Text block ────────────────────────────────────────────────────────────────
 
 class TextBlock extends EditorBlock {
   final String text;
   final List<FormatRange> formats;
+  final String? alignment;
 
   const TextBlock({
     required super.id,
     super.type = BlockType.text,
     required this.text,
     this.formats = const [],
+    this.alignment,
   });
 
   TextBlock copyWith({
     String? text,
     List<FormatRange>? formats,
     BlockType? type,
-  }) =>
-      TextBlock(
-        id: id,
-        type: type ?? this.type,
-        text: text ?? this.text,
-        formats: formats ?? this.formats,
-      );
+    String? alignment,
+  }) => TextBlock(
+    id: id,
+    type: type ?? this.type,
+    text: text ?? this.text,
+    formats: formats ?? this.formats,
+    alignment: alignment ?? this.alignment,
+  );
 
   @override
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'type': type.name,
-        'text': text,
-        'formats': formats.map((f) => f.toMap()).toList(),
-      };
+    'id': id,
+    'type': type.name,
+    'text': text,
+    'formats': formats.map((f) => f.toMap()).toList(),
+    if (alignment != null) 'alignment': alignment,
+  };
 
   factory TextBlock.fromMap(Map<String, dynamic> m) {
     final type = BlockType.values.firstWhere(
@@ -231,6 +275,7 @@ class TextBlock extends EditorBlock {
       id: m['id'] as String,
       type: type,
       text: m['text'] as String? ?? '',
+      alignment: m['alignment'] as String?,
       formats: (m['formats'] as List<dynamic>? ?? [])
           .map((f) => FormatRange.fromMap(f as Map<String, dynamic>))
           .toList(),
@@ -424,14 +469,15 @@ class CodeBlock extends EditorBlock {
 // ── Divider block ─────────────────────────────────────────────────────────────
 
 class DividerBlock extends EditorBlock {
-  const DividerBlock({required super.id})
-      : super(type: BlockType.divider);
+  const DividerBlock({required super.id, super.type = BlockType.divider});
 
   @override
   Map<String, dynamic> toMap() => {'id': id, 'type': type.name};
 
-  factory DividerBlock.fromMap(Map<String, dynamic> m) =>
-      DividerBlock(id: m['id'] as String);
+  factory DividerBlock.fromMap(Map<String, dynamic> m) => DividerBlock(
+    id: m['id'] as String,
+    type: BlockType.values.byName(m['type'] as String),
+  );
 }
 
 // ── Reflection header block ────────────────────────────────────────────────────
@@ -551,20 +597,38 @@ List<EditorBlock> deserializeBlocks(String json) {
 }
 
 /// Convert old markdown content + images to blocks for migration.
-List<EditorBlock> blocksFromLegacy(String content, List<dynamic> images) {
-  if (content.trim().isEmpty && images.isEmpty) {
-    return [TextBlock.empty()];
+List<EditorBlock> blocksFromLegacy(Entry entry) {
+  final images = entry.images.indexed.toList()
+    ..sort((a, b) {
+      final order = a.$2.position.compareTo(b.$2.position);
+      return order != 0 ? order : a.$1.compareTo(b.$1);
+    });
+  final blocks = <EditorBlock>[];
+  var cursor = 0;
+  for (final (index, image) in images) {
+    final offset = image.position.clamp(0, entry.content.length);
+    if (offset > cursor) {
+      blocks.add(
+        TextBlock(
+          id: '${entry.id}:text:$cursor',
+          type: BlockType.legacyMarkdown,
+          text: entry.content.substring(cursor, offset),
+        ),
+      );
+    }
+    blocks.add(ImageBlock(id: '${entry.id}:image:$index', path: image.path));
+    cursor = offset;
   }
-  // For legacy entries just wrap content in a single text block
-  // (markdown formatting preserved as-is for display via MarkdownBody)
-  return [
-    TextBlock(
-      id: const Uuid().v4(),
-      type: BlockType.text,
-      text: content,
-      formats: [],
-    ),
-  ];
+  if (cursor < entry.content.length || blocks.isEmpty) {
+    blocks.add(
+      TextBlock(
+        id: '${entry.id}:text:$cursor',
+        type: entry.content.isEmpty ? BlockType.text : BlockType.legacyMarkdown,
+        text: entry.content.substring(cursor),
+      ),
+    );
+  }
+  return blocks;
 }
 
 /// Extract plain text from blocks for search/preview.

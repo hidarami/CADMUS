@@ -22,18 +22,20 @@ class EditorState extends ChangeNotifier {
 
   // ── Auto-save ─────────────────────────────────────────────────────────────
   Timer? _autoSaveTimer;
-  static const Duration _autoSaveDelay = Duration(milliseconds: 1200);
+  static const Duration _autoSaveDelay = Duration(milliseconds: 500);
 
   /// Set by the editor screen. Called after the writer stops typing.
-  VoidCallback? onAutoSave;
+  Future<void> Function()? onAutoSave;
 
   // ── Saved indicator ───────────────────────────────────────────────────────
   bool _hasUnsavedChanges = false;
   bool get hasUnsavedChanges => _hasUnsavedChanges;
+  int _change = 0;
+  int get change => _change;
 
   /// Call from the editor after a save finishes.
-  void markSaved() {
-    if (!_hasUnsavedChanges) return;
+  void markSaved(int savedChange) {
+    if (!_hasUnsavedChanges || savedChange != _change) return;
     _hasUnsavedChanges = false;
     notifyListeners();
   }
@@ -48,6 +50,7 @@ class EditorState extends ChangeNotifier {
   /// Called on every content change with the entry's plain text.
   void onContentChanged(String content) {
     _updateWordCount(content);
+    _change++;
     _hasUnsavedChanges = true;
     _scheduleAutoSave();
     // The word count changes on every keystroke, so listeners rebuild anyway.
@@ -78,16 +81,14 @@ class EditorState extends ChangeNotifier {
 
   void _scheduleAutoSave() {
     _autoSaveTimer?.cancel();
-    _autoSaveTimer = Timer(_autoSaveDelay, () {
-      onAutoSave?.call();
-    });
+    _autoSaveTimer = Timer(_autoSaveDelay, () => unawaited(flushSave()));
   }
 
   /// Saves right away if a save is pending (used when leaving the editor).
-  void flushSave() {
+  Future<void> flushSave() async {
     _autoSaveTimer?.cancel();
     if (_hasUnsavedChanges) {
-      onAutoSave?.call();
+      await onAutoSave?.call();
     }
   }
 
