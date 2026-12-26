@@ -16,6 +16,10 @@ class EntryVersion {
   final DateTime savedAt;
   final String? label; // Optional user label ("Before major edit", etc.)
 
+  /// Optional JSON snapshot of document metadata (form, entry date,
+  /// alignment, cover) so a recovery checkpoint restores the whole piece.
+  final String? metadataJson;
+
   EntryVersion({
     String? id,
     required this.entryId,
@@ -24,6 +28,7 @@ class EntryVersion {
     required this.timeSpentSeconds,
     DateTime? savedAt,
     this.label,
+    this.metadataJson,
   })  : id = id ?? const Uuid().v4(),
         savedAt = savedAt ?? DateTime.now();
 
@@ -35,16 +40,19 @@ class EntryVersion {
         'timeSpentSeconds': timeSpentSeconds,
         'savedAt': savedAt.toIso8601String(),
         'label': label,
+        'metadataJson': metadataJson,
       };
 
   factory EntryVersion.fromMap(Map<String, dynamic> m) => EntryVersion(
         id: m['id'] as String,
         entryId: m['entryId'] as String,
-        title: m['title'] as String,
-        blocksJson: m['blocksJson'] as String,
-        timeSpentSeconds: (m['timeSpentSeconds'] as int?) ?? 0,
-        savedAt: DateTime.parse(m['savedAt'] as String),
+        title: m['title'] as String? ?? '',
+        blocksJson: m['blocksJson'] as String? ?? '[]',
+        timeSpentSeconds: (m['timeSpentSeconds'] as num?)?.toInt() ?? 0,
+        savedAt: DateTime.tryParse(m['savedAt'] as String? ?? '') ??
+            DateTime.now(),
         label: m['label'] as String?,
+        metadataJson: m['metadataJson'] as String?,
       );
 
   /// How long ago this version was saved, formatted nicely.

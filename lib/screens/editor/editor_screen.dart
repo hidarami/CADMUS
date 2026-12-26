@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -126,19 +127,34 @@ class _EditorScreenState extends State<_EditorPage>
 
   // ── Save ───────────────────────────────────────────────────────────────────
 
+  String _snapshotMetadata(Entry entry) => jsonEncode({
+    'documentMetadata': entry.document.encode(),
+    'textAlignment': entry.textAlignment,
+    'headerImage': entry.headerImage,
+    'headerImageRatio': entry.headerImageRatio,
+  });
+
   Future<void> _performSave() async {
     if (!mounted) return;
     final appState = context.read<AppState>();
     final editorState = context.read<EditorState>();
     final savedChange = editorState.change;
-    final snapshot = _entry.copyWith(
-      title: _titleController.text,
-      content: _bodyChanged ? literaryPlainText(_blocks) : _entry.content,
-      blocksJson: _bodyChanged ? serializeBlocks(_blocks) : _entry.blocksJson,
-      document: _entry.document.nextRevision(),
-    );
-    _entry = snapshot;
+    final title = _titleController.text;
+    final content = _bodyChanged ? literaryPlainText(_blocks) : _entry.content;
+    final blocksJson =
+        _bodyChanged ? serializeBlocks(_blocks) : _entry.blocksJson;
+    Entry? snapshot;
     Future<void> persist() async {
+      if (!mounted) return;
+      // Build from the latest in-memory entry so metadata changes made while
+      // an earlier save was queued are kept, and advance revision only here
+      // so a failed write never leaves the in-memory revision ahead.
+      snapshot = _entry.copyWith(
+        title: title,
+        content: content,
+        blocksJson: blocksJson,
+        document: _entry.document.nextRevision(),
+      );
       final original = _unreadableOriginal;
       if (_bodyChanged && original != null) {
         await VersionDao.instance.saveVersion(
@@ -148,11 +164,13 @@ class _EditorScreenState extends State<_EditorPage>
             blocksJson: original,
             timeSpentSeconds: widget.entry.timeSpentSeconds,
             label: 'Original document data',
+            metadataJson: _snapshotMetadata(_entry),
           ),
         );
         _unreadableOriginal = null;
       }
-      await appState.saveEntry(snapshot);
+      await appState.saveEntry(snapshot!);
+      _entry = snapshot!;
     }
 
     final pending = _saveTail.then(
@@ -191,12 +209,13 @@ class _EditorScreenState extends State<_EditorPage>
     } else {
       await _saveTail;
     }
-    // Save a version snapshot
+    // Save a version snapshot (content + document metadata + cover)
     final version = EntryVersion(
       entryId: _entry.id,
       title: title,
       blocksJson: recoveryBlocks,
       timeSpentSeconds: _entry.timeSpentSeconds,
+      metadataJson: _snapshotMetadata(_entry),
     );
     await VersionDao.instance.saveVersion(version);
   }
@@ -482,7 +501,31 @@ class _EditorScreenState extends State<_EditorPage>
             final blocks = deserializeBlocks(version.blocksJson);
             if (blocks.isEmpty) return;
             _titleController.text = version.title;
+            _blocks = blocks;
+            if (version.metadataJson != null) {
+              try {
+                final meta =
+                    jsonDecode(version.metadataJson!) as Map<String, dynamic>;
+                final rawDoc = meta['documentMetadata'];
+                final doc = rawDoc is String
+                    ? DocumentMetadata.decode(rawDoc)
+                    : _entry.document;
+                _entry = _entry.copyWith(
+                  document: doc,
+                  textAlignment: meta['textAlignment'] as String? ??
+                      _entry.textAlignment,
+                  headerImage: meta['headerImage'] as String?,
+                  headerImageRatio: meta['headerImageRatio'] as String?,
+                  clearHeaderImage: meta['headerImage'] == null,
+                );
+              } catch (_) {
+                // Keep current metadata if a legacy snapshot has none.
+              }
+            }
             _canvasKey.currentState?.restoreBlocks(blocks);
+            _bodyChanged = true;
+            setState(() {});
+            _scheduleSave();
             ScaffoldMessenger.of(
               context,
             ).showSnackBar(const SnackBar(content: Text('Version restored.')));
@@ -821,18 +864,18 @@ class _SaveStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final editor = context.watch<EditorState>();
-    if (editor.wordCount == 0) return const SizedBox.shrink();
     final words = editor.wordCount;
-    final label = editor.hasUnsavedChanges
-        ? '$words ${words == 1 ? 'word' : 'words'}'
-        : '$words ${words == 1 ? 'word' : 'words'}  ·  Saved';
+    final saved = !editor.hasUnsavedChanges && words > 0;
+    final label = saved
+        ? '$words ${words == 1 ? 'word' : 'words'}  ·  Saved'
+        : '$words ${words == 1 ? 'word' : 'words'}';
     return Text(
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: GoogleFonts.inter(
-        fontSize: 12,
-        color: color.withValues(alpha: 0.7),
+        fontSize: Tokens.metadata,
+        color: color.withValues(alpha: Tokens.secondaryOpacity),
       ),
     );
   }

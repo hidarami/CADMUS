@@ -28,7 +28,7 @@ class Tokens {
   static const double space48 = 48;
 
   // Minimum comfortable touch target.
-  static const double touchTarget = 44;
+  static const double touchTarget = 48;
 
   // ── Type sizes ─────────────────────────────────────────────────────────────
   static const double typeCaption = 11;

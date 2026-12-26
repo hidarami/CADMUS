@@ -1,5 +1,13 @@
 import 'dart:convert';
 
+/// Current version of the structured document payload.
+///
+/// v1: early block list (text blocks, images, embeds, code, breaks).
+/// v2: semantic block types, per-block alignment/indent, structured marks.
+///     v1 payloads are compatible; migration normalises IDs/types and marks
+///     the document as v2 without touching text, whitespace or content.
+const int currentDocumentVersion = 2;
+
 enum LiteraryForm {
   freeform('Freeform'),
   poetry('Poetry'),
@@ -26,7 +34,7 @@ enum LiteraryForm {
 /// block, legacy text, and legacy image fields.
 class DocumentMetadata {
   const DocumentMetadata({
-    this.schemaVersion = 1,
+    this.schemaVersion = currentDocumentVersion,
     this.form = LiteraryForm.freeform,
     this.entryDate,
     this.position,
@@ -106,17 +114,18 @@ class DocumentMetadata {
     if (decoded is! Map<String, dynamic>) return const DocumentMetadata();
     final entryDate = decoded['entryDate'];
     final formName = decoded['form'];
+    final rawRevision = decoded['revision'];
+    final rawPosition = decoded['position'];
+    final rawPublished = decoded['publishedRevision'];
     return DocumentMetadata(
       schemaVersion: decoded['schemaVersion'] is int
           ? decoded['schemaVersion'] as int
           : 1,
       form: LiteraryForm.fromName(formName),
       entryDate: entryDate is String ? DateTime.tryParse(entryDate) : null,
-      position: decoded['position'] is int ? decoded['position'] as int : null,
-      revision: decoded['revision'] is int ? decoded['revision'] as int : 0,
-      publishedRevision: decoded['publishedRevision'] is int
-          ? decoded['publishedRevision'] as int
-          : null,
+      position: rawPosition is num ? rawPosition.toInt() : null,
+      revision: rawRevision is num ? rawRevision.toInt() : 0,
+      publishedRevision: rawPublished is num ? rawPublished.toInt() : null,
     );
   }
 }

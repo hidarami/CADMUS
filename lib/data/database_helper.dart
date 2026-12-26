@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
+
+import 'document_migration.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DATABASE HELPER
@@ -12,7 +17,7 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static Database? _db;
-  static const int _version = 11;
+  static const int _version = 12;
   static const String _dbName = 'flow.db';
 
   Future<Database> get database async {
@@ -155,6 +160,106 @@ class DatabaseHelper {
         'ALTER TABLE stories ADD COLUMN manualOrder INTEGER NOT NULL DEFAULT 0',
       );
     }
+    if (oldVersion < 12) {
+      await _migrateDocumentsToV12(db, oldVersion);
+    }
+  }
+
+  // ── v12 document migration ────────────────────────────────────────────────
+  // Data-only migration: the physical columns stay identical to v11. A
+  // verified JSON checkpoint of every table is written beside the database
+  // before any row changes, then block payloads and document metadata are
+  // normalised in place. Raw body text is never rewritten; corrupt payloads
+  // are left untouched for recovery. Any failure aborts the upgrade.
+  Future<void> _migrateDocumentsToV12(Database db, int oldVersion) async {
+    await _checkIntegrity(db);
+
+    final versionColumns = await db.rawQuery('PRAGMA table_info(entry_versions)');
+    final hasMetadata = versionColumns
+        .any((column) => column['name'] == 'metadataJson');
+    if (!hasMetadata) {
+      await db.execute('ALTER TABLE entry_versions ADD COLUMN metadataJson TEXT');
+    }
+
+    await _writeUpgradeCheckpoint(db, oldVersion);
+
+    final entries = await db.query(
+      'entries',
+      columns: ['id', 'blocks_json', 'documentMetadata'],
+    );
+    for (final row in entries) {
+      final migrated = migrateEntryDocument({
+        'blocks_json': row['blocks_json'],
+        'documentMetadata': row['documentMetadata'],
+      });
+      final updates = <String, Object?>{};
+      if (!identical(migrated['blocks_json'], row['blocks_json']) &&
+          migrated['blocks_json'] != row['blocks_json']) {
+        updates['blocks_json'] = migrated['blocks_json'];
+      }
+      if (migrated['documentMetadata'] != row['documentMetadata']) {
+        updates['documentMetadata'] = migrated['documentMetadata'];
+      }
+      if (updates.isEmpty) continue;
+      await db.update(
+        'entries',
+        updates,
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+
+    final versions = await db.query('entry_versions', columns: ['id', 'blocksJson']);
+    for (final row in versions) {
+      final migrated = migrateVersionDocument({'blocksJson': row['blocksJson']});
+      final next = migrated['blocksJson'];
+      if (next == row['blocksJson']) continue;
+      await db.update(
+        'entry_versions',
+        {'blocksJson': next},
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+
+    await _checkIntegrity(db);
+  }
+
+  Future<void> _writeUpgradeCheckpoint(Database db, int oldVersion) async {
+    final tables = <String, List<Map<String, Object?>>>{};
+    final names = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' "
+      "AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    );
+    for (final row in names) {
+      final name = row['name'] as String;
+      tables[name] =
+          await db.rawQuery('SELECT * FROM "${name.replaceAll('"', '""')}"');
+    }
+    final parent = Directory(p.dirname(db.path));
+    final folder = await parent.createTemp('cadmus-before-v$oldVersion-');
+    final pending = File(p.join(folder.path, 'checkpoint.pending'));
+    final snapshot = jsonEncode({
+      'version': 3,
+      'databaseVersion': oldVersion,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'tables': tables,
+    });
+    await pending.writeAsString(snapshot, flush: true);
+    if (await pending.readAsString() != snapshot) {
+      throw StateError('Could not verify the Cadmus upgrade checkpoint.');
+    }
+    await pending.rename(p.join(folder.path, 'checkpoint.json'));
+  }
+
+  Future<void> _checkIntegrity(Database db) async {
+    final check = await db.rawQuery('PRAGMA quick_check');
+    if (check.length != 1 || check.single.values.single != 'ok') {
+      throw StateError('Cadmus database integrity check failed.');
+    }
+    if ((await db.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
+      throw StateError('Cadmus database contains missing references.');
+    }
   }
 
   // ── Utility ───────────────────────────────────────────────────────────────
@@ -243,6 +348,7 @@ class DatabaseHelper {
         timeSpentSeconds INTEGER NOT NULL DEFAULT 0,
         savedAt TEXT NOT NULL,
         label TEXT,
+        metadataJson TEXT,
         FOREIGN KEY (entryId) REFERENCES entries (id) ON DELETE CASCADE
       )
     ''');

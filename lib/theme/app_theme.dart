@@ -114,13 +114,22 @@ class AppTheme {
         fillColor: bg,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide.none,
+          borderSide: BorderSide(color: divider, width: 1),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: divider, width: 1),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: text, width: 1),
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
-          vertical: 12,
+          vertical: 14,
         ),
         hintStyle: AppTypography.menuItem(muted),
+        labelStyle: AppTypography.menuItem(muted),
       ),
 
       // ── Snack Bar ─────────────────────────────────────────────────────────
@@ -136,14 +145,12 @@ class AppTheme {
       // ── Switch / Checkbox / Radio ─────────────────────────────────────────
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return AppColors.accent;
+          if (states.contains(WidgetState.selected)) return bg;
           return muted;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return AppColors.accent.withValues(alpha: 0.4);
-          }
-          return muted.withValues(alpha: 0.3);
+          if (states.contains(WidgetState.selected)) return text;
+          return divider;
         }),
       ),
 
@@ -152,11 +159,11 @@ class AppTheme {
           if (states.contains(WidgetState.selected)) return AppColors.accent;
           return Colors.transparent;
         }),
-        checkColor: WidgetStateProperty.all(Colors.white),
+        checkColor: WidgetStateProperty.all(bg),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(4),
         ),
-        side: BorderSide(color: muted, width: 1.5),
+        side: BorderSide(color: divider, width: 1),
       ),
 
       // ── Page Transitions ──────────────────────────────────────────────────

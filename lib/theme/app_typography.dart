@@ -39,19 +39,18 @@ class AppTypography {
     height: 1.2,
   );
 
-  /// Entry title in card preview — 22pt bold italic
+  /// Entry title in card preview — 22pt editorial serif
   static TextStyle entryCardTitle(Color color) => GoogleFonts.crimsonPro(
     fontSize: Tokens.feedTitle,
     fontWeight: FontWeight.w700,
-    fontStyle: FontStyle.italic,
     color: color,
     height: 1.3,
   );
 
-  // ── Source Serif 4 (Serif — body text) ─────────────────────────────────────
+  // ── Crimson Pro (Serif — literary body text) ───────────────────────────────
 
-  /// Default literary body text.
-  static TextStyle entryBody(Color color) => GoogleFonts.sourceSerif4(
+  /// Default literary body text — 19pt, 1.65 line height, left aligned.
+  static TextStyle entryBody(Color color) => GoogleFonts.crimsonPro(
     fontSize: Tokens.literaryBody,
     fontWeight: FontWeight.w400,
     color: color,
@@ -101,19 +100,19 @@ class AppTypography {
         color: color,
       );
 
-  /// Entry date in read-only — 13pt medium sans
+  /// Entry date in read-only — 12pt medium sans metadata
   static TextStyle entryDate(Color color) => GoogleFonts.inter(
-        fontSize: 13,
+        fontSize: Tokens.metadata,
         fontWeight: FontWeight.w500,
         color: color,
       );
 
-  /// "Entry N:" label above title in cards — 11pt semibold, spaced
+  /// Uppercase label above titles/cards — 10pt semibold, 2sp tracking
   static TextStyle entryLabel(Color color) => GoogleFonts.inter(
-        fontSize: 11,
+        fontSize: Tokens.uppercaseLabel,
         fontWeight: FontWeight.w600,
         color: color,
-        letterSpacing: 1.5,
+        letterSpacing: Tokens.uppercaseTracking,
       );
 
   /// Entry preview text in cards — 14pt regular sans
@@ -124,11 +123,11 @@ class AppTypography {
         height: 1.5,
       );
 
-  /// Small metadata — time spent, word count, last updated
+  /// Small metadata — time spent, word count, last updated — 12pt metadata
   static TextStyle metaSmall(Color color) => GoogleFonts.inter(
-        fontSize: 13,
+        fontSize: Tokens.metadata,
         fontWeight: FontWeight.w400,
-        color: color.withValues(alpha: 0.5),
+        color: color.withValues(alpha: Tokens.metadataOpacity),
       );
 
   /// Button label — 14pt medium sans
@@ -138,35 +137,35 @@ class AppTypography {
         color: color,
       );
 
-  /// Task item text — 15pt regular sans
+  /// Task item text — 14pt regular sans
   static TextStyle taskText(Color color) => GoogleFonts.inter(
-        fontSize: 15,
+        fontSize: Tokens.interfaceLabel,
         fontWeight: FontWeight.w400,
         color: color,
         height: 1.4,
       );
 
-  /// Settings / menu item — 15pt regular sans
+  /// Settings / menu item — 14pt regular sans interface label
   static TextStyle menuItem(Color color) => GoogleFonts.inter(
-        fontSize: 15,
+        fontSize: Tokens.interfaceLabel,
         fontWeight: FontWeight.w400,
         color: color,
       );
 
-  /// Small section label — 11pt semibold, very spaced
+  /// Uppercase section label — 10pt semibold, 2sp tracking
   static TextStyle sectionLabel(Color color) => GoogleFonts.inter(
-        fontSize: 11,
+        fontSize: Tokens.uppercaseLabel,
         fontWeight: FontWeight.w600,
         color: color,
-        letterSpacing: 2.0,
+        letterSpacing: Tokens.uppercaseTracking,
       );
 
-  /// "N entries" count under story title — 11pt
+  /// "N entries" count under story title — 12pt metadata
   static TextStyle entryCount(Color color) => GoogleFonts.inter(
-        fontSize: 11,
+        fontSize: Tokens.metadata,
         fontWeight: FontWeight.w500,
         color: color,
-        letterSpacing: 1.5,
+        letterSpacing: 1.0,
       );
 
   // ── JetBrains Mono (Monospace — code blocks) ──────────────────────────────
@@ -189,7 +188,8 @@ class AppTypography {
 // ── Switchable body font ───────────────────────────────────────────────────
   // Used for entry body text when user selects a different reading font.
   static TextStyle bodyTextFor(String fontName, Color color,
-      {double size = 18, double height = 1.8}) {
+      {double size = Tokens.literaryBody,
+      double height = Tokens.literaryLineHeight}) {
     switch (fontName) {
       case 'sourceSerif4':
         return GoogleFonts.sourceSerif4(
@@ -292,7 +292,6 @@ class AppTypography {
     'ebGaramond',
     'lora',
     'spectral',
-    'dmSans',
   ];
 
   static const Map<String, String> fontDisplayNames = {

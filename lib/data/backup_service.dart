@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'backup_codec.dart';
 import 'backup_store.dart';
 import 'database_helper.dart';
 
@@ -28,13 +29,16 @@ class BackupService {
   Future<void> exportBackup(BuildContext context) async {
     try {
       final db = await DatabaseHelper.instance.database;
-      final backup = <String, dynamic>{
-        'version': 2,
-        'exportedAt': DateTime.now().toIso8601String(),
-        'tables': await readWritingBackup(db),
-      };
-
-      final json = const JsonEncoder.withIndent('  ').convert(backup);
+      final tables = await readWritingBackup(db);
+      final json = encodeBackup(
+        tables: {
+          for (final entry in tables.entries)
+            entry.key: entry.value
+                .map((row) => Map<String, dynamic>.from(row))
+                .toList(),
+        },
+        exportedAt: DateTime.now(),
+      );
       final dir = await getTemporaryDirectory();
       final dateStr = DateFormat('yyyy-MM-dd_HH-mm').format(DateTime.now());
       final file = File(p.join(dir.path, 'cadmus_backup_$dateStr.json'));
@@ -64,9 +68,15 @@ class BackupService {
         return RestoreResult.error('Backup file not found.');
       }
 
-      final backup = jsonDecode(await file.readAsString(encoding: utf8));
+      final validation =
+          decodeBackupJson(await file.readAsString(encoding: utf8));
+      if (!validation.valid) {
+        return RestoreResult.error(
+          validation.error ?? 'Invalid backup format.',
+        );
+      }
       final db = await DatabaseHelper.instance.database;
-      final count = await restoreWritingBackup(db, backup);
+      final count = await restoreWritingBackup(db, validation.payload);
       return RestoreResult.success(count);
     } catch (e) {
       return RestoreResult.error('Restore failed: $e');

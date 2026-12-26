@@ -80,6 +80,12 @@ second, with nothing to decide first.
 If you have a real Flutter install, use it: `flutter pub get && flutter analyze
 && flutter test`. CI (`.github/workflows`) runs the same.
 
+On Windows after `flutter pub get`, run `pwsh -File tool/agent/verify.ps1`
+with `FLUTTER_SDK` set or Flutter on PATH. It runs analysis and tests in
+sequence with a 10-minute limit per command (override with `-TimeoutSeconds`).
+The analyzer can be quiet for over a minute. Check CPU time on the child
+`dartvm.exe` before assuming an idle `dart.exe` means a hang.
+
 If you do **not** have Flutter (sandbox), use the tools in `tool/agent/`:
 
 ```bash

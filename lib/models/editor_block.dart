@@ -12,31 +12,204 @@ import 'entry.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum BlockType {
+  // Paragraphs and headings
   text,
   heading1,
   heading2,
   heading3,
+  subheading,
+  chapter,
+
+  // Poetry
+  verse,
+  stanza,
+
+  // Quotations and dialogue
   quote,
+  dialogue,
+  character,
+  sceneHeading,
+  footnote,
+
+  // Lists
+  bulletList,
+  numberedList,
+  checklistItem,
+
+  // Media and embeds
   image,
   imageGrid,
   youtubeEmbed,
   tweetEmbed,
   unsplashImage,
   codeBlock,
+
+  // Breaks
   divider,
-  checklistItem,
-  bulletList,
-  reflectionHeader,
-  verse,
-  stanza,
-  chapter,
   sceneBreak,
-  footnote,
   pageBreak,
-  dialogue,
-  character,
-  sceneHeading,
+
+  // Reflection reply header and legacy raw markdown
+  reflectionHeader,
   legacyMarkdown,
+}
+
+extension BlockTypeSemantics on BlockType {
+  /// Human-readable name used in the Structure sheet.
+  String get displayLabel {
+    switch (this) {
+      case BlockType.text:
+        return 'Paragraph';
+      case BlockType.heading1:
+        return 'Heading';
+      case BlockType.heading2:
+        return 'Heading 2';
+      case BlockType.heading3:
+        return 'Heading 3';
+      case BlockType.subheading:
+        return 'Subheading';
+      case BlockType.chapter:
+        return 'Chapter';
+      case BlockType.verse:
+        return 'Verse';
+      case BlockType.stanza:
+        return 'Stanza';
+      case BlockType.quote:
+        return 'Quotation';
+      case BlockType.dialogue:
+        return 'Dialogue';
+      case BlockType.character:
+        return 'Character';
+      case BlockType.sceneHeading:
+        return 'Scene heading';
+      case BlockType.footnote:
+        return 'Footnote';
+      case BlockType.bulletList:
+        return 'Bulleted list';
+      case BlockType.numberedList:
+        return 'Numbered list';
+      case BlockType.checklistItem:
+        return 'Checklist';
+      case BlockType.image:
+      case BlockType.unsplashImage:
+        return 'Image';
+      case BlockType.imageGrid:
+        return 'Image grid';
+      case BlockType.youtubeEmbed:
+        return 'YouTube';
+      case BlockType.tweetEmbed:
+        return 'Post';
+      case BlockType.codeBlock:
+        return 'Code';
+      case BlockType.divider:
+        return 'Divider';
+      case BlockType.sceneBreak:
+        return 'Scene break';
+      case BlockType.pageBreak:
+        return 'Page break';
+      case BlockType.reflectionHeader:
+        return 'Reflection';
+      case BlockType.legacyMarkdown:
+        return 'Text';
+    }
+  }
+
+  /// Types that render as an editable text field.
+  bool get isTextual {
+    switch (this) {
+      case BlockType.text:
+      case BlockType.heading1:
+      case BlockType.heading2:
+      case BlockType.heading3:
+      case BlockType.subheading:
+      case BlockType.chapter:
+      case BlockType.verse:
+      case BlockType.stanza:
+      case BlockType.quote:
+      case BlockType.dialogue:
+      case BlockType.character:
+      case BlockType.sceneHeading:
+      case BlockType.footnote:
+      case BlockType.bulletList:
+      case BlockType.numberedList:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /// Structural block types shown in the editor's Structure section, in
+  /// literary order.
+  static const List<BlockType> structureChoices = [
+    BlockType.text,
+    BlockType.heading1,
+    BlockType.heading2,
+    BlockType.heading3,
+    BlockType.subheading,
+    BlockType.chapter,
+    BlockType.verse,
+    BlockType.stanza,
+    BlockType.quote,
+    BlockType.dialogue,
+    BlockType.character,
+    BlockType.sceneHeading,
+    BlockType.sceneBreak,
+    BlockType.bulletList,
+    BlockType.numberedList,
+    BlockType.checklistItem,
+    BlockType.footnote,
+    BlockType.codeBlock,
+    BlockType.image,
+    BlockType.imageGrid,
+    BlockType.youtubeEmbed,
+    BlockType.tweetEmbed,
+    BlockType.divider,
+    BlockType.pageBreak,
+  ];
+}
+
+/// Legacy synonym normalisation for block types stored by older builds.
+/// Returns null for a bare unknown type so callers can preserve it verbatim.
+BlockType? tryNormalizeBlockType(String? name) {
+  if (name == null || name.isEmpty) return BlockType.text;
+  switch (name) {
+    case 'paragraph':
+    case 'body':
+      return BlockType.text;
+    case 'quotation':
+      return BlockType.quote;
+    case 'scene-break':
+    case 'scene_break':
+      return BlockType.sceneBreak;
+    case 'page-break':
+    case 'page_break':
+      return BlockType.pageBreak;
+    case 'heading':
+      return BlockType.heading1;
+    case 'subtitle':
+      return BlockType.subheading;
+    case 'numbered-list':
+    case 'numbered_list':
+    case 'orderedList':
+      return BlockType.numberedList;
+    case 'bullet-list':
+    case 'bullet_list':
+    case 'unorderedList':
+      return BlockType.bulletList;
+    case 'checklist':
+    case 'todo':
+      return BlockType.checklistItem;
+    case 'code':
+      return BlockType.codeBlock;
+    case 'hr':
+    case 'separator':
+      return BlockType.divider;
+    default:
+      for (final type in BlockType.values) {
+        if (type.name == name) return type;
+      }
+      return null;
+  }
 }
 
 // ── Format attributes for inline rich text ────────────────────────────────────
@@ -105,12 +278,14 @@ class FormatAttrs {
       };
 
   factory FormatAttrs.fromMap(Map<String, dynamic> m) => FormatAttrs(
-        bold: m['bold'] as bool? ?? false,
-        italic: m['italic'] as bool? ?? false,
-        underline: m['underline'] as bool? ?? false,
-        strikethrough: m['strikethrough'] as bool? ?? false,
-        highlight: m['highlight'] != null ? Color(m['highlight'] as int) : null,
-        link: m['link'] as String?,
+        bold: m['bold'] == true,
+        italic: m['italic'] == true,
+        underline: m['underline'] == true,
+        strikethrough: m['strikethrough'] == true,
+        highlight: m['highlight'] is num
+            ? Color((m['highlight'] as num).toInt())
+            : null,
+        link: m['link'] is String ? m['link'] as String : null,
       );
 
   @override
@@ -149,9 +324,13 @@ class FormatRange {
       };
 
   factory FormatRange.fromMap(Map<String, dynamic> m) => FormatRange(
-    start: m['start'] as int,
-    end: m['end'] as int,
-    attrs: FormatAttrs.fromMap(m['attrs'] as Map<String, dynamic>),
+    start: (m['start'] as num?)?.toInt() ?? 0,
+    end: (m['end'] as num?)?.toInt() ?? 0,
+    attrs: FormatAttrs.fromMap(
+      m['attrs'] is Map
+          ? Map<String, dynamic>.from(m['attrs'] as Map)
+          : const <String, dynamic>{},
+    ),
   );
 
   FormatRange copy() => FormatRange(start: start, end: end, attrs: attrs);
@@ -168,19 +347,15 @@ abstract class EditorBlock {
   Map<String, dynamic> toMap();
 
   static EditorBlock fromMap(Map<String, dynamic> map) {
-    final typeStr = map['type'] as String;
-    final type = BlockType.values.firstWhere(
-      (t) => t.name == typeStr,
-      orElse: () => BlockType.text,
-    );
-    if (type == BlockType.text && typeStr != type.name) {
-      return UnknownBlock(map);
-    }
+    final typeStr = map['type'] as String?;
+    final type = tryNormalizeBlockType(typeStr);
+    if (type == null) return UnknownBlock(map);
     switch (type) {
       case BlockType.text:
       case BlockType.heading1:
       case BlockType.heading2:
       case BlockType.heading3:
+      case BlockType.subheading:
       case BlockType.quote:
       case BlockType.verse:
       case BlockType.stanza:
@@ -190,6 +365,8 @@ abstract class EditorBlock {
       case BlockType.character:
       case BlockType.sceneHeading:
       case BlockType.legacyMarkdown:
+      case BlockType.bulletList:
+      case BlockType.numberedList:
         return TextBlock.fromMap(map);
       case BlockType.image:
       case BlockType.unsplashImage:
@@ -208,8 +385,6 @@ abstract class EditorBlock {
         return DividerBlock.fromMap(map);
       case BlockType.checklistItem:
         return ChecklistBlock.fromMap(map);
-      case BlockType.bulletList:
-        return TextBlock.fromMap(map);
       case BlockType.reflectionHeader:
         return ReflectionHeaderBlock.fromMap(map);
     }
@@ -221,7 +396,12 @@ abstract class EditorBlock {
 class UnknownBlock extends EditorBlock {
   UnknownBlock(Map<String, dynamic> data)
     : _data = Map.unmodifiable(data),
-      super(id: data['id'] as String, type: BlockType.text);
+      super(
+        id: data['id'] is String && (data['id'] as String).isNotEmpty
+            ? data['id'] as String
+            : const Uuid().v4(),
+        type: BlockType.text,
+      );
 
   final Map<String, dynamic> _data;
 
@@ -234,7 +414,13 @@ class UnknownBlock extends EditorBlock {
 class TextBlock extends EditorBlock {
   final String text;
   final List<FormatRange> formats;
+
+  /// Explicit per-block alignment: 'left', 'center', 'right', 'justify'.
+  /// Null means the renderer's literary-form default applies.
   final String? alignment;
+
+  /// Preserved leading indentation / nesting depth (0 = none).
+  final int indent;
 
   const TextBlock({
     required super.id,
@@ -242,6 +428,7 @@ class TextBlock extends EditorBlock {
     required this.text,
     this.formats = const [],
     this.alignment,
+    this.indent = 0,
   });
 
   TextBlock copyWith({
@@ -249,12 +436,15 @@ class TextBlock extends EditorBlock {
     List<FormatRange>? formats,
     BlockType? type,
     String? alignment,
+    bool clearAlignment = false,
+    int? indent,
   }) => TextBlock(
     id: id,
     type: type ?? this.type,
     text: text ?? this.text,
     formats: formats ?? this.formats,
-    alignment: alignment ?? this.alignment,
+    alignment: clearAlignment ? null : (alignment ?? this.alignment),
+    indent: indent ?? this.indent,
   );
 
   @override
@@ -264,20 +454,29 @@ class TextBlock extends EditorBlock {
     'text': text,
     'formats': formats.map((f) => f.toMap()).toList(),
     if (alignment != null) 'alignment': alignment,
+    if (indent != 0) 'indent': indent,
   };
 
   factory TextBlock.fromMap(Map<String, dynamic> m) {
-    final type = BlockType.values.firstWhere(
-      (t) => t.name == (m['type'] as String? ?? 'text'),
-      orElse: () => BlockType.text,
-    );
+    final type = tryNormalizeBlockType(m['type'] as String?) ?? BlockType.text;
+    final alignment = m['alignment'] as String?;
     return TextBlock(
-      id: m['id'] as String,
-      type: type,
+      id: m['id'] is String && (m['id'] as String).isNotEmpty
+          ? m['id'] as String
+          : const Uuid().v4(),
+      type: type.isTextual ? type : BlockType.text,
       text: m['text'] as String? ?? '',
-      alignment: m['alignment'] as String?,
+      alignment:
+          (alignment == 'left' ||
+              alignment == 'center' ||
+              alignment == 'right' ||
+              alignment == 'justify')
+          ? alignment
+          : null,
+      indent: (m['indent'] as num?)?.toInt() ?? 0,
       formats: (m['formats'] as List<dynamic>? ?? [])
-          .map((f) => FormatRange.fromMap(f as Map<String, dynamic>))
+          .whereType<Map>()
+          .map((f) => FormatRange.fromMap(Map<String, dynamic>.from(f)))
           .toList(),
     );
   }
@@ -321,10 +520,12 @@ class ImageBlock extends EditorBlock {
       };
 
   factory ImageBlock.fromMap(Map<String, dynamic> m) => ImageBlock(
-        id: m['id'] as String,
-        path: m['path'] as String,
+        id: m['id'] is String && (m['id'] as String).isNotEmpty
+            ? m['id'] as String
+            : const Uuid().v4(),
+        path: m['path'] as String? ?? '',
         caption: m['caption'] as String?,
-        isUnsplash: m['isUnsplash'] as bool? ?? false,
+        isUnsplash: m['isUnsplash'] == true,
         unsplashCredit: m['unsplashCredit'] as String?,
       );
 }
@@ -350,9 +551,11 @@ class ImageGridBlock extends EditorBlock {
       };
 
   factory ImageGridBlock.fromMap(Map<String, dynamic> m) => ImageGridBlock(
-        id: m['id'] as String,
+        id: m['id'] is String && (m['id'] as String).isNotEmpty
+            ? m['id'] as String
+            : const Uuid().v4(),
         paths: List<String>.from(m['paths'] as List<dynamic>? ?? []),
-        columns: m['columns'] as int? ?? 2,
+        columns: (m['columns'] as num?)?.toInt() ?? 2,
       );
 }
 
@@ -380,9 +583,11 @@ class YoutubeBlock extends EditorBlock {
       };
 
   factory YoutubeBlock.fromMap(Map<String, dynamic> m) => YoutubeBlock(
-        id: m['id'] as String,
-        url: m['url'] as String,
-        videoId: m['videoId'] as String,
+        id: m['id'] is String && (m['id'] as String).isNotEmpty
+            ? m['id'] as String
+            : const Uuid().v4(),
+        url: m['url'] as String? ?? '',
+        videoId: m['videoId'] as String? ?? '',
         title: m['title'] as String?,
       );
 
@@ -421,8 +626,10 @@ class TweetBlock extends EditorBlock {
       };
 
   factory TweetBlock.fromMap(Map<String, dynamic> m) => TweetBlock(
-        id: m['id'] as String,
-        url: m['url'] as String,
+        id: m['id'] is String && (m['id'] as String).isNotEmpty
+            ? m['id'] as String
+            : const Uuid().v4(),
+        url: m['url'] as String? ?? '',
         tweetId: m['tweetId'] as String?,
         displayText: m['displayText'] as String?,
       );
@@ -460,7 +667,9 @@ class CodeBlock extends EditorBlock {
       };
 
   factory CodeBlock.fromMap(Map<String, dynamic> m) => CodeBlock(
-        id: m['id'] as String,
+        id: m['id'] is String && (m['id'] as String).isNotEmpty
+            ? m['id'] as String
+            : const Uuid().v4(),
         code: m['code'] as String? ?? '',
         language: m['language'] as String? ?? 'plaintext',
       );
@@ -474,10 +683,17 @@ class DividerBlock extends EditorBlock {
   @override
   Map<String, dynamic> toMap() => {'id': id, 'type': type.name};
 
-  factory DividerBlock.fromMap(Map<String, dynamic> m) => DividerBlock(
-    id: m['id'] as String,
-    type: BlockType.values.byName(m['type'] as String),
-  );
+  factory DividerBlock.fromMap(Map<String, dynamic> m) {
+    final type = tryNormalizeBlockType(m['type'] as String?);
+    return DividerBlock(
+      id: m['id'] is String && (m['id'] as String).isNotEmpty
+          ? m['id'] as String
+          : const Uuid().v4(),
+      type: (type == BlockType.sceneBreak || type == BlockType.pageBreak)
+          ? type!
+          : BlockType.divider,
+    );
+  }
 }
 
 // ── Reflection header block ────────────────────────────────────────────────────
@@ -523,7 +739,9 @@ class ReflectionHeaderBlock extends EditorBlock {
 
   factory ReflectionHeaderBlock.fromMap(Map<String, dynamic> m) =>
       ReflectionHeaderBlock(
-        id: m['id'] as String,
+        id: m['id'] is String && (m['id'] as String).isNotEmpty
+            ? m['id'] as String
+            : const Uuid().v4(),
         originEntryId: m['originEntryId'] as String? ?? '',
         originTitle: m['originTitle'] as String? ?? '',
         originAuthor: m['originAuthor'] as String? ?? '',
@@ -568,12 +786,13 @@ class ChecklistBlock extends EditorBlock {
       };
 
   factory ChecklistBlock.fromMap(Map<String, dynamic> m) => ChecklistBlock(
-        id: m['id'] as String,
+        id: m['id'] is String && (m['id'] as String).isNotEmpty
+            ? m['id'] as String
+            : const Uuid().v4(),
         text: m['text'] as String? ?? '',
-        isChecked: m['isChecked'] as bool? ?? false,
-        createdAt: m['createdAt'] != null
-            ? DateTime.parse(m['createdAt'] as String)
-            : DateTime.now(),
+        isChecked: m['isChecked'] == true || m['isChecked'] == 1,
+        createdAt: DateTime.tryParse(m['createdAt'] as String? ?? '') ??
+            DateTime.now(),
       );
 
   factory ChecklistBlock.empty() =>
@@ -589,7 +808,8 @@ List<EditorBlock> deserializeBlocks(String json) {
   try {
     final list = jsonDecode(json) as List<dynamic>;
     return list
-        .map((e) => EditorBlock.fromMap(e as Map<String, dynamic>))
+        .whereType<Map>()
+        .map((e) => EditorBlock.fromMap(Map<String, dynamic>.from(e)))
         .toList();
   } catch (_) {
     return [];
@@ -644,7 +864,41 @@ String plainTextFromBlocks(List<EditorBlock> blocks) {
       if (block.caption != null) buf.writeln(block.caption);
     } else if (block is CodeBlock) {
       buf.writeln(block.code);
+    } else if (block is DividerBlock) {
+      if (block.type == BlockType.sceneBreak) buf.writeln('* * *');
     }
   }
   return buf.toString().trim();
+}
+
+/// Readable excerpt for cards and share previews. Preserves line breaks
+/// inside the returned excerpt and skips empty blocks/lines.
+String excerptFromBlocks(List<EditorBlock> blocks, {int maxLines = 2}) {
+  final lines = <String>[];
+  for (final block in blocks) {
+    if (lines.length >= maxLines) break;
+    String? text;
+    if (block is TextBlock) {
+      if (block.type == BlockType.legacyMarkdown) {
+        text = block.text
+            .replaceAll(RegExp(r'^#{1,6}\s*', multiLine: true), '')
+            .replaceAll(RegExp(r'^>\s?', multiLine: true), '');
+      } else {
+        text = block.text;
+      }
+    } else if (block is ChecklistBlock) {
+      text = block.text;
+    } else if (block is CodeBlock) {
+      text = block.code;
+    } else if (block is ImageBlock) {
+      text = block.caption;
+    }
+    if (text == null) continue;
+    for (final line in text.split('\n')) {
+      if (line.trim().isEmpty) continue;
+      lines.add(line.trim());
+      if (lines.length >= maxLines) break;
+    }
+  }
+  return lines.join('\n');
 }
