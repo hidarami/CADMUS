@@ -204,12 +204,14 @@ class _PrincipleRow extends StatelessWidget {
       children: [
         Icon(icon, size: 14, color: mutedColor.withValues(alpha: 0.7)),
         const SizedBox(width: 10),
-        Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 13,
-            color: textColor.withValues(alpha: 0.6),
-            fontStyle: FontStyle.italic,
+        Expanded(
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: textColor.withValues(alpha: 0.6),
+              fontStyle: FontStyle.italic,
+            ),
           ),
         ),
       ],

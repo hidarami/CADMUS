@@ -373,12 +373,14 @@ class _SanctuaryShareSheetState extends State<SanctuaryShareSheet> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        OutlinedButton.icon(
-                          onPressed: _link.isEmpty || _sharing ? null : _copyLink,
-                          icon: const Icon(Icons.link_rounded, size: 16),
-                          label: Text(_copied ? 'Copied' : 'Copy link'),
-                        ),
+                        if (_link.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          OutlinedButton.icon(
+                            onPressed: _sharing ? null : _copyLink,
+                            icon: const Icon(Icons.link_rounded, size: 16),
+                            label: Text(_copied ? 'Copied' : 'Copy link'),
+                          ),
+                        ],
                       ],
                     ),
                   ),

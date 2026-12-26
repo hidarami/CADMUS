@@ -275,8 +275,15 @@ void main() {
                       paper: AppColors.paper)))));
       await _preview(tester, 'mark-$mode');
       await show(const SettingsScreen());
-      expect(find.text('Dark mode'), findsOneWidget);
+      expect(find.text('Appearance'), findsOneWidget);
+      expect(find.text('Backup & Export'), findsOneWidget);
+      expect(find.text('Dark Mode'), findsNothing);
       await _preview(tester, 'settings-$mode');
+      await tester.tap(find.text('Appearance'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dark Mode'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _preview(tester, 'appearance-$mode');
     });
   }
 }
