@@ -46,6 +46,10 @@ second, with nothing to decide first.
 
 ## 3. Current state of the repo
 
+- Audit in progress from `599c2a0`. Check import reachability, repeated UI and
+  data logic, and frequent rebuilds. Preserve writing, reading, storage and
+  appearance. Verify with Flutter analysis, full tests and the Worker suite.
+
 - The owner merged the redesign (`f0dcf90`), then released **2.0.0**
   (2026-12-13) containing that redesign's completion: the dead-code cuts
   (files the merge had resurrected: atmosphere, tasks, onboarding,
