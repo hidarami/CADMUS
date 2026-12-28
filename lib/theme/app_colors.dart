@@ -54,10 +54,6 @@ class AppColors {
   /// words remain distinguishable while staying black-and-white.
   static Color get highlight => ink.withValues(alpha: 0.12);
 
-  // ── Glass (controls floating over artwork) ─────────────────────────────────
-  static const Color glassWhite = Color(0x26FFFFFF); // White 15%
-  static const Color glassBorder = Color(0x80FFFFFF); // White 50%
-
   // ── Text ───────────────────────────────────────────────────────────────────
   static const Color textLight = black;
   static const Color textDark = white;
@@ -79,7 +75,6 @@ class AppColors {
   /// Code / quiet surface — 5% of the active ink in each mode.
   static const Color codeBgLight = Color(0x0D000000);
   static const Color codeBgDark = Color(0x0DFFFFFF);
-  static Color get linkColor => ink;
 
   // ── Divider / Border ───────────────────────────────────────────────────────
   static const Color dividerLight = Color(0x1F000000); // black 12%

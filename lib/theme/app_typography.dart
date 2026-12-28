@@ -39,14 +39,6 @@ class AppTypography {
     height: 1.2,
   );
 
-  /// Entry title in card preview — 22pt editorial serif
-  static TextStyle entryCardTitle(Color color) => GoogleFonts.crimsonPro(
-    fontSize: Tokens.feedTitle,
-    fontWeight: FontWeight.w700,
-    color: color,
-    height: 1.3,
-  );
-
   // ── Crimson Pro (Serif — literary body text) ───────────────────────────────
 
   /// Default literary body text — 19pt, 1.65 line height, left aligned.
@@ -57,48 +49,9 @@ class AppTypography {
     height: Tokens.literaryLineHeight,
   );
 
-  /// Story description — 16pt italic, muted
-  static TextStyle storyDescription(Color color) => GoogleFonts.crimsonPro(
-        fontSize: 16,
-        fontStyle: FontStyle.italic,
-        color: color,
-        height: 1.5,
-      );
-
-  // ── Markdown heading styles (used in MarkdownStyleSheet) ──────────────────
-
-  static TextStyle mdH1(Color color) => GoogleFonts.crimsonPro(
-        fontSize: 32,
-        fontWeight: FontWeight.w700,
-        color: color,
-        height: 1.2,
-      );
-
-  static TextStyle mdH2(Color color) => GoogleFonts.crimsonPro(
-        fontSize: 26,
-        fontWeight: FontWeight.w600,
-        color: color,
-        height: 1.25,
-      );
-
-  static TextStyle mdH3(Color color) => GoogleFonts.crimsonPro(
-        fontSize: 22,
-        fontWeight: FontWeight.w600,
-        color: color,
-        height: 1.3,
-      );
-
   // ── Inter (Sans-serif — UI labels and system text) ────────────────────────
 
   static TextStyle panelHeader(Color color) => storyTitle(color);
-
-  /// Panel subtitle / tagline — 14pt regular sans, italic
-  static TextStyle panelSubtitle(Color color) => GoogleFonts.inter(
-        fontSize: 14,
-        fontWeight: FontWeight.w400,
-        fontStyle: FontStyle.italic,
-        color: color,
-      );
 
   /// Entry date in read-only — 12pt medium sans metadata
   static TextStyle entryDate(Color color) => GoogleFonts.inter(
@@ -137,50 +90,9 @@ class AppTypography {
         color: color,
       );
 
-  /// Task item text — 14pt regular sans
-  static TextStyle taskText(Color color) => GoogleFonts.inter(
-        fontSize: Tokens.interfaceLabel,
-        fontWeight: FontWeight.w400,
-        color: color,
-        height: 1.4,
-      );
-
   /// Settings / menu item — 14pt regular sans interface label
   static TextStyle menuItem(Color color) => GoogleFonts.inter(
         fontSize: Tokens.interfaceLabel,
-        fontWeight: FontWeight.w400,
-        color: color,
-      );
-
-  /// Uppercase section label — 10pt semibold, 2sp tracking
-  static TextStyle sectionLabel(Color color) => GoogleFonts.inter(
-        fontSize: Tokens.uppercaseLabel,
-        fontWeight: FontWeight.w600,
-        color: color,
-        letterSpacing: Tokens.uppercaseTracking,
-      );
-
-  /// "N entries" count under story title — 12pt metadata
-  static TextStyle entryCount(Color color) => GoogleFonts.inter(
-        fontSize: Tokens.metadata,
-        fontWeight: FontWeight.w500,
-        color: color,
-        letterSpacing: 1.0,
-      );
-
-  // ── JetBrains Mono (Monospace — code blocks) ──────────────────────────────
-
-  static TextStyle codeBlock(Color color, Color bg) =>
-      GoogleFonts.jetBrainsMono(
-        fontSize: 13,
-        fontWeight: FontWeight.w400,
-        color: color,
-        backgroundColor: bg,
-        height: 1.6,
-      );
-
-  static TextStyle inlineCode(Color color) => GoogleFonts.jetBrainsMono(
-        fontSize: 13,
         fontWeight: FontWeight.w400,
         color: color,
       );

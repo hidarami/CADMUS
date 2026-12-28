@@ -46,9 +46,20 @@ second, with nothing to decide first.
 
 ## 3. Current state of the repo
 
-- Audit in progress from `599c2a0`. Check import reachability, repeated UI and
-  data logic, and frequent rebuilds. Preserve writing, reading, storage and
-  appearance. Verify with Flutter analysis, full tests and the Worker suite.
+- Version `2.0.1+5` includes the refactor based on checkpoint `2be0891`.
+  All 101 Dart files under `lib/` are
+  reachable from `main.dart`. Home, Shelf and Search share `PieceLibrary`.
+  Editor history shares unchanged blocks and copies mutable formatting ranges
+  at the controller boundary. Keep those copies when changing history.
+- Local verification for 2.0.1 passed Flutter analysis, 57 Flutter tests,
+  17 Worker tests and an Android debug build. All 28 preview images matched
+  the pre-refactor baseline byte for byte.
+- Run the Flutter checks in section 4 and `node --test` inside `cloudflare/`.
+  To compare the 28 light and dark screen previews, use
+  `flutter test --no-pub --dart-define=CADMUS_PREVIEW=true test/community_ui_test.dart`.
+  These previews use bundled test fonts. Device performance, native sign-in,
+  biometrics, image pickers, sharing and live community actions still require
+  an Android device and configured services.
 
 - The owner merged the redesign (`f0dcf90`), then released **2.0.0**
   (2026-12-13) containing that redesign's completion: the dead-code cuts
@@ -470,7 +481,7 @@ lib/
     editor/, entry_read/        private writing, publishing review and reading
     menu/menu_panel.dart        full-screen liquid menu
     settings/, search/, lock/
-  widgets/                      liquid_nav_bar, main_bottom_nav, ink_button, glass_button (editor pills),
+  widgets/                      liquid_nav_bar, main_bottom_nav, ink_button,
                                 user_avatar, staggered_entry, sun_moon_indicator, shared_widgets
 cloudflare/                     Worker (src/index.js) + schema.sql + setup docs
 tool/agent/                     analyzer + checker for sandboxes without Flutter

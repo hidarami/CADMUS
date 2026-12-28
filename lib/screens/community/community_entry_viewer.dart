@@ -1,9 +1,3 @@
-// The Sanctuary comments UI in this file is intentionally dormant: the backend
-// (BackendService.addCommunityComment / getCommunityComments) stays live, but
-// the comment widgets are not currently wired into the view tree. Kept for the
-// upcoming comments redesign instead of being deleted.
-// ignore_for_file: unused_element, unused_element_parameter
-
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -14,6 +8,9 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/community_comment.dart';
+import '../../models/reading_time.dart';
+import '../../widgets/user_avatar.dart';
+import 'reply_section.dart';
 import '../../models/published_entry.dart';
 import '../../models/editor_block.dart';
 import '../../models/reflection.dart';
@@ -47,28 +44,38 @@ class CommunityEntryViewer extends StatefulWidget {
   final PublishedEntry entry;
   const CommunityEntryViewer({super.key, required this.entry});
 
+  /// A saved piece may contain only an excerpt. Use it when offline.
+  static Future<void> openSaved(
+      BuildContext context, PublishedEntry saved) async {
+    PublishedEntry? full;
+    try {
+      full = await CloudflareService.instance.getPublishedEntry(saved.id);
+    } catch (_) {
+      // Keep the locally saved copy available.
+    }
+    if (!context.mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+          builder: (_) => CommunityEntryViewer(entry: full ?? saved)),
+    );
+  }
+
   @override
   State<CommunityEntryViewer> createState() => _CommunityEntryViewerState();
 }
 
 class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
   late PublishedEntry _entry;
-  List<CommunityComment> _comments = [];
-  bool _commentsLoading = false;
-  bool _commentsOpen = false;
-  final _commentCtrl = TextEditingController();
-  final bool _commentAnon = false;
-  bool _submittingComment = false;
   final _readingControls = ReadingControls();
   final ScrollController _scrollCtrl = ScrollController();
   final _readProgress = ValueNotifier<double>(0);
+  late final _bodyBlocks = deserializeBlocks(_entry.blocksJson!)
+      .where((b) => b is! ReflectionHeaderBlock)
+      .toList();
   bool _hasClapped = false;
-  final double _imageBrightness = 1.0;
   bool _isBookmarked = false;
   List<Map<String, dynamic>> _reflections = [];
   bool _reflectionsLoading = false;
-  int _clapCount = 0;
-  int _commentCount = 0;
 
   // Reflection detection — null means this is a regular entry, not a write back
   Map<String, dynamic>? _writeBackData;
@@ -86,8 +93,6 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     super.initState();
     _entry = widget.entry;
     _hasClapped = _entry.hasClapped;
-    _clapCount = _entry.clapCount;
-    _commentCount = _entry.commentCount;
     _scrollCtrl.addListener(_onScroll);
     _loadBookmark();
     _loadReflections();
@@ -98,7 +103,6 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
 
   @override
   void dispose() {
-    _commentCtrl.dispose();
     _replyCtrl.dispose();
     _readingControls.dispose();
     _readProgress.dispose();
@@ -139,82 +143,6 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     }
   }
 
-  Future<void> _loadComments() async {
-    if (_commentsLoading) return;
-    setState(() => _commentsLoading = true);
-    final state = context.read<CommunityState>();
-    final comments = await state.getComments(_entry.id);
-    if (mounted) {
-      setState(() {
-        // Blocked authors' comments and replies never appear.
-        _comments = comments.where((c) => !state.isBlocked(c.userId)).toList();
-        _commentsLoading = false;
-      });
-    }
-  }
-
-  void _toggleComments() {
-    setState(() => _commentsOpen = !_commentsOpen);
-    if (_commentsOpen && _comments.isEmpty) _loadComments();
-    // Scroll to bottom when opening
-    if (_commentsOpen) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scrollCtrl.hasClients) {
-          _scrollCtrl.animateTo(
-            _scrollCtrl.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 400),
-            curve: Curves.easeOut,
-          );
-        }
-      });
-    }
-  }
-
-  Future<void> _submitComment() async {
-    final body = _commentCtrl.text.trim();
-    if (body.isEmpty || _submittingComment) return;
-
-    if (!CloudflareService.instance.isAuthenticated) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sign in to comment.')),
-      );
-      return;
-    }
-
-    setState(() => _submittingComment = true);
-    final communityState = context.read<CommunityState>();
-    final email = CloudflareService.instance.userEmail;
-    final displayName =
-        communityState.profileDisplayName ?? email?.split('@').first;
-
-    final ok = await context.read<CommunityState>().addComment(
-          entryId: _entry.id,
-          body: body,
-          isAnonymous: _commentAnon,
-          displayName: _commentAnon ? null : displayName,
-        );
-
-    if (ok && mounted) {
-      _commentCtrl.clear();
-      setState(() => _commentCount++);
-      await _loadComments();
-    }
-    if (mounted) setState(() => _submittingComment = false);
-  }
-
-  Future<void> _deleteComment(String commentId) async {
-    final ok = await context.read<CommunityState>().deleteComment(
-          commentId: commentId,
-          entryId: _entry.id,
-        );
-    if (ok && mounted) {
-      setState(() {
-        _comments.removeWhere((c) => c.id == commentId);
-        _commentCount = (_commentCount - 1).clamp(0, 999999);
-      });
-    }
-  }
-
   void _handleClap() {
     if (!CloudflareService.instance.isAuthenticated) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -223,11 +151,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
       return;
     }
     HapticFeedback.lightImpact();
-    final was = _hasClapped;
-    setState(() {
-      _hasClapped = !was;
-      _clapCount = (_clapCount + (was ? -1 : 1)).clamp(0, 999999);
-    });
+    setState(() => _hasClapped = !_hasClapped);
     context.read<CommunityState>().toggleClap(_entry.id);
   }
 
@@ -331,18 +255,11 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     final body = _replyCtrl.text.trim();
     if (body.isEmpty || _submittingReply) return;
     setState(() => _submittingReply = true);
-    final communityState = context.read<CommunityState>();
-    final email = CloudflareService.instance.userEmail;
-    final displayName = _replyAnon
-        ? null
-        : (communityState.profileDisplayName ?? email?.split('@').first);
-    final ok = await CloudflareService.instance.addReflectionReply(
-      reflectionId: _entry.id,
-      body: body,
-      isAnonymous: _replyAnon,
-      displayName: displayName,
-      profileImageUrl: context.read<CommunityState>().profileImageUrl,
-    );
+    final ok = await context.read<CommunityState>().sendReply(
+          _entry.id,
+          body,
+          anonymous: _replyAnon,
+        );
     if (ok && mounted) {
       _replyCtrl.clear();
       await _loadReplies();
@@ -428,13 +345,6 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     );
   }
 
-  /// Estimates reading time in minutes.
-  String _readTime(String content) {
-    final words = content.trim().split(RegExp(r'\s+')).length;
-    final minutes = (words / 200).ceil().clamp(1, 999);
-    return '$minutes min read';
-  }
-
   String _formatDate(DateTime dt) {
     final diff = DateTime.now().difference(dt);
     if (diff.inDays < 1) return 'Today';
@@ -458,71 +368,22 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     final imageH = headerHeightForRatio(
         MediaQuery.of(context).size.width, _entry.headerImageRatio);
 
-    final article =
-        _entry.literaryForm == LiteraryForm.article ||
+    final article = _entry.literaryForm == LiteraryForm.article ||
         _entry.literaryForm == LiteraryForm.essay;
     final journal = _entry.literaryForm == LiteraryForm.journal ||
         _entry.literaryForm == LiteraryForm.diary;
     final letter = _entry.literaryForm == LiteraryForm.letter;
     final literaryDate = _entry.entryDate ?? _entry.createdAt;
     Widget cover() => ReadingCover(
-      child: Builder(
-        builder: (_) {
-          final file = File(_entry.headerImage!);
-          if (!file.existsSync()) {
-            return SizedBox(height: topPad + 64);
-          }
-          // ColorFiltered lets the brightness slider affect the image.
-          // 'full' ratio (imageH == null): show at natural aspect,
-          // uncropped, instead of forcing a locked box.
-          return Stack(
-            children: [
-              ColorFiltered(
-                colorFilter: ColorFilter.matrix([
-                  _imageBrightness,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
-                  _imageBrightness,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
-                  _imageBrightness,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
-                  1,
-                  0,
-                ]),
-                child: imageH == null
-                    ? Image.file(
-                        file,
-                        width: double.infinity,
-                        fit: BoxFit.fitWidth,
-                        alignment: Alignment.topCenter,
-                        errorBuilder: (_, __, ___) =>
-                            SizedBox(height: topPad + 64),
-                      )
-                    : Image.file(
-                        file,
-                        width: double.infinity,
-                        height: imageH,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            SizedBox(height: topPad + 64),
-                      ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+          child: Image.file(
+            File(_entry.headerImage!),
+            width: double.infinity,
+            height: imageH,
+            fit: imageH == null ? BoxFit.fitWidth : BoxFit.cover,
+            alignment: imageH == null ? Alignment.topCenter : Alignment.center,
+            errorBuilder: (_, __, ___) => SizedBox(height: topPad + 64),
+          ),
+        );
 
     return GestureDetector(
       onTap: _readingControls.reveal,
@@ -572,22 +433,27 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                   if (journal || letter)
                     Container(
                       width: double.infinity,
-                      padding: EdgeInsets.symmetric(horizontal: settings.readingMargin),
+                      padding: EdgeInsets.symmetric(
+                          horizontal: settings.readingMargin),
                       child: Column(
                         crossAxisAlignment: letter
                             ? CrossAxisAlignment.end
                             : CrossAxisAlignment.start,
                         children: [
                           if (journal)
-                            Text(DateFormat.EEEE().format(literaryDate),
+                            Text(
+                              DateFormat.EEEE().format(literaryDate),
                               style: GoogleFonts.crimsonPro(
-                                fontSize: Tokens.screenHeading, color: textColor,
+                                fontSize: Tokens.screenHeading,
+                                color: textColor,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                          Text(DateFormat.yMMMMd().format(literaryDate),
+                          Text(
+                            DateFormat.yMMMMd().format(literaryDate),
                             style: GoogleFonts.inter(
-                              fontSize: Tokens.interfaceLabel, color: mutedColor,
+                              fontSize: Tokens.interfaceLabel,
+                              color: mutedColor,
                             ),
                           ),
                         ],
@@ -595,29 +461,31 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                     ),
                   if (_entry.title.trim().isNotEmpty)
                     Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      settings.readingMargin,
-                      20,
-                      settings.readingMargin,
-                      0,
-                    ),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Text(
-                        _entry.title,
-                        textAlign: _entry.literaryForm == LiteraryForm.poetry
-                            ? TextAlign.center
-                            : TextAlign.start,
-                        style: GoogleFonts.crimsonPro(
-                          fontSize: journal ? 24 : (article ? 34 : Tokens.pieceTitle),
-                          fontWeight: FontWeight.w700,
-                          color: textColor,
-                          height: 1.15,
-                          letterSpacing: -0.3,
+                      padding: EdgeInsets.fromLTRB(
+                        settings.readingMargin,
+                        20,
+                        settings.readingMargin,
+                        0,
+                      ),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Text(
+                          _entry.title,
+                          textAlign: _entry.literaryForm == LiteraryForm.poetry
+                              ? TextAlign.center
+                              : TextAlign.start,
+                          style: GoogleFonts.crimsonPro(
+                            fontSize: journal
+                                ? 24
+                                : (article ? 34 : Tokens.pieceTitle),
+                            fontWeight: FontWeight.w700,
+                            color: textColor,
+                            height: 1.15,
+                            letterSpacing: -0.3,
+                          ),
                         ),
                       ),
                     ),
-                  ),
 
                   // Author row
                   Padding(
@@ -633,7 +501,8 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                           : null,
                       child: Row(
                         children: [
-                          _AvatarCircle(
+                          AvatarImage(
+                            style: AvatarStyle.reader,
                             name: _entry.isOwner
                                 ? (context
                                         .watch<CommunityState>()
@@ -670,8 +539,9 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                                 const SizedBox(height: 2),
                                 Text(
                                   journal || letter
-                                      ? _readTime(_entry.content)
-                                      : '${_readTime(_entry.content)}  ·  ${_formatDate(literaryDate)}',
+                                      ? readingTime(_entry.wordCount,
+                                          limit: 999)
+                                      : '${readingTime(_entry.wordCount, limit: 999)}  ·  ${_formatDate(literaryDate)}',
                                   style: GoogleFonts.inter(
                                     fontSize: 12,
                                     color: mutedColor,
@@ -816,7 +686,16 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
 
                   // Reply/respond section — only for write backs
                   if (_writeBackData != null && _repliesOpen)
-                    _CommunityRespondSection(
+                    ReplySection(
+                      buildReply: (reply) => _CommentCard(
+                        comment: reply,
+                        textColor: textColor,
+                        mutedColor: mutedColor,
+                        currentUserImagePath: reply.userId ==
+                                CloudflareService.instance.userId
+                            ? context.read<CommunityState>().profileImagePath
+                            : null,
+                      ),
                       replies: _replies,
                       loading: _repliesLoading,
                       controller: _replyCtrl,
@@ -905,8 +784,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                   child: ActionPill(
                     hasClapped: _hasClapped,
                     onClap: _handleClap,
-                    onWriteBack:
-                        _writeBackData != null &&
+                    onWriteBack: _writeBackData != null &&
                             (_writeBackData!['is_private'] as bool? ?? false)
                         ? null
                         : _openWriteBack,
@@ -914,9 +792,8 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
                     // Original entries have no respond action — only
                     // reflections (public or private) can be responded to.
                     onRespond: _writeBackData != null ? _toggleReplies : null,
-                    respondActive: _writeBackData != null
-                        ? _repliesOpen
-                        : false,
+                    respondActive:
+                        _writeBackData != null ? _repliesOpen : false,
                   ),
                 ),
               ),
@@ -931,9 +808,7 @@ class _CommunityEntryViewerState extends State<CommunityEntryViewer> {
     if (_entry.blocksJson != null && _entry.blocksJson!.isNotEmpty) {
       // ReflectionHeaderBlock is already rendered as ReflectionOnCard above —
       // filter it out here to prevent a duplicate card in the body.
-      final blocks = deserializeBlocks(_entry.blocksJson!)
-          .where((b) => b is! ReflectionHeaderBlock)
-          .toList();
+      final blocks = _bodyBlocks;
       return BlocksReadView(
         blocks: blocks,
         isDark: dark,
@@ -1010,291 +885,16 @@ class _NavIconButton extends StatelessWidget {
   }
 }
 
-// ── Avatar circle ─────────────────────────────────────────────────────────────
-
-class _AvatarCircle extends StatelessWidget {
-  final String name;
-  final double size;
-  final String? imagePath;
-  final String? imageUrl;
-  const _AvatarCircle(
-      {required this.name, required this.size, this.imagePath, this.imageUrl});
-
-  Color _color(String n) {
-    // Bicolor: neutral dark steps (white initial stays readable on all).
-    const colors = [
-      Color(0xFF000000),
-      Color(0xFF1F1F1F),
-      Color(0xFF333333),
-      Color(0xFF404040),
-      Color(0xFF262626),
-      Color(0xFF4D4D4D),
-      Color(0xFF595959),
-      Color(0xFF171717),
-    ];
-    final hash = n.codeUnits.fold(0, (a, b) => a + b);
-    return colors[hash % colors.length];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
-    if (imagePath != null &&
-        imagePath!.isNotEmpty &&
-        File(imagePath!).existsSync()) {
-      return ClipOval(
-        child: Image.file(File(imagePath!),
-            width: size, height: size, fit: BoxFit.cover),
-      );
-    }
-    if (imageUrl != null && imageUrl!.isNotEmpty) {
-      return ClipOval(
-        child: Image.network(
-          imageUrl!,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _initialCircle(initial),
-        ),
-      );
-    }
-    return _initialCircle(initial);
-  }
-
-  Widget _initialCircle(String initial) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: _color(name), shape: BoxShape.circle),
-      child: Center(
-        child: Text(
-          initial,
-          style: GoogleFonts.inter(
-            fontSize: size * 0.42,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Comments section ──────────────────────────────────────────────────────────
-
-class _CommentsSection extends StatelessWidget {
-  final List<CommunityComment> comments;
-  final bool loading;
-  final TextEditingController controller;
-  final bool isAnon;
-  final bool submitting;
-  final bool isDark;
-  final Color textColor;
-  final Color mutedColor;
-  final ValueChanged<bool> onAnonChanged;
-  final VoidCallback onSubmit;
-  final bool isEntryOwner;
-  final Future<void> Function(String)? onDeleteComment;
-
-  const _CommentsSection({
-    required this.comments,
-    required this.loading,
-    required this.controller,
-    required this.isAnon,
-    required this.submitting,
-    required this.isDark,
-    required this.textColor,
-    required this.mutedColor,
-    required this.onAnonChanged,
-    required this.onSubmit,
-    this.isEntryOwner = false,
-    this.onDeleteComment,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final divColor = isDark ? AppColors.dividerDark : AppColors.dividerLight;
-    final cardBg = isDark
-        ? Colors.white.withValues(alpha: 0.05)
-        : Colors.black.withValues(alpha: 0.03);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Divider(color: divColor, thickness: 0.5),
-          const SizedBox(height: 20),
-          Text(
-            'Responses',
-            style: GoogleFonts.crimsonPro(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              color: textColor,
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // ── Comment input card ──────────────────────────────────────────
-          Container(
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: divColor.withValues(alpha: 0.5)),
-            ),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: controller,
-                  maxLines: 3,
-                  minLines: 1,
-                  style: GoogleFonts.inter(
-                      fontSize: 14, color: textColor, height: 1.5),
-                  decoration: InputDecoration(
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
-                    hintText: 'What did this make you feel?',
-                    hintStyle: GoogleFonts.inter(
-                        fontSize: 14,
-                        color: mutedColor,
-                        fontStyle: FontStyle.italic),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => onAnonChanged(!isAnon),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 120),
-                            width: 16,
-                            height: 16,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(4),
-                              color: isAnon
-                                  ? AppColors.accent
-                                  : Colors.transparent,
-                              border: Border.all(
-                                color: isAnon
-                                    ? AppColors.accent
-                                    : mutedColor.withValues(alpha: 0.5),
-                                width: 1.5,
-                              ),
-                            ),
-                            child: isAnon
-                                ? const Icon(Icons.check,
-                                    size: 11, color: Colors.white)
-                                : null,
-                          ),
-                          const SizedBox(width: 6),
-                          Text('Post anonymously',
-                              style: GoogleFonts.inter(
-                                  fontSize: 12, color: mutedColor)),
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                    GestureDetector(
-                      onTap: submitting ? null : onSubmit,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: AppColors.accent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                              color: AppColors.accent.withValues(alpha: 0.4)),
-                        ),
-                        child: submitting
-                            ? SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 1.5, color: AppColors.accent),
-                              )
-                            : Text(
-                                'Respond',
-                                style: GoogleFonts.inter(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.accent,
-                                ),
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          // ── Comment list ──────────────────────────────────────────────
-          if (loading)
-            const Center(
-                child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: CircularProgressIndicator()))
-          else if (comments.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Text(
-                'No responses yet.\nBe the first to share your thoughts.',
-                style: GoogleFonts.crimsonPro(
-                  fontSize: 16,
-                  fontStyle: FontStyle.italic,
-                  color: mutedColor,
-                  height: 1.6,
-                ),
-              ),
-            )
-          else
-            ...comments.map((c) {
-              final currentUserId = CloudflareService.instance.userId;
-              final canDelete = c.userId == currentUserId || isEntryOwner;
-              final isCurrentUser = c.userId == currentUserId;
-              return _CommentCard(
-                comment: c,
-                isDark: isDark,
-                textColor: textColor,
-                mutedColor: mutedColor,
-                canDelete: canDelete,
-                currentUserImagePath: isCurrentUser
-                    ? context.read<CommunityState>().profileImagePath
-                    : null,
-                onDelete: canDelete ? () => onDeleteComment?.call(c.id) : null,
-              );
-            }),
-
-          const SizedBox(height: 32),
-        ],
-      ),
-    );
-  }
-}
-
 class _CommentCard extends StatelessWidget {
   final CommunityComment comment;
-  final bool isDark;
   final Color textColor;
   final Color mutedColor;
-  final bool canDelete;
-  final VoidCallback? onDelete;
   final String? currentUserImagePath;
 
   const _CommentCard({
     required this.comment,
-    required this.isDark,
     required this.textColor,
     required this.mutedColor,
-    this.canDelete = false,
-    this.onDelete,
     this.currentUserImagePath,
   });
 
@@ -1308,120 +908,65 @@ class _CommentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onLongPress: canDelete
-          ? () => showDialog<void>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Delete comment?'),
-                  content: const Text('This cannot be undone.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        child: const Text('Cancel')),
-                    TextButton(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        onDelete?.call();
-                      },
-                      child: Text('Delete',
-                          style: TextStyle(color: AppColors.danger)),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            onTap: !comment.isAnonymous
+                ? () => PublicProfileModal.show(
+                      context,
+                      userId: comment.userId,
+                      displayName: comment.authorLabel,
+                      imageUrl: comment.profileImagePath,
+                    )
+                : null,
+            child: AvatarImage(
+              style: AvatarStyle.reader,
+              name: comment.authorLabel,
+              size: 30,
+              imagePath: currentUserImagePath,
+              imageUrl: currentUserImagePath == null
+                  ? comment.profileImagePath
+                  : null,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      comment.authorLabel,
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: textColor,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _ago(comment.createdAt),
+                      style: GoogleFonts.inter(fontSize: 11, color: mutedColor),
                     ),
                   ],
                 ),
-              )
-          : null,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 18),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            GestureDetector(
-              onTap: !comment.isAnonymous
-                  ? () => PublicProfileModal.show(
-                        context,
-                        userId: comment.userId,
-                        displayName: comment.authorLabel,
-                        imageUrl: comment.profileImagePath,
-                      )
-                  : null,
-              child: _AvatarCircle(
-                name: comment.authorLabel,
-                size: 30,
-                imagePath: currentUserImagePath,
-                imageUrl: currentUserImagePath == null
-                    ? comment.profileImagePath
-                    : null,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        comment.authorLabel,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: textColor,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _ago(comment.createdAt),
-                        style:
-                            GoogleFonts.inter(fontSize: 11, color: mutedColor),
-                      ),
-                      if (canDelete) ...[
-                        const Spacer(),
-                        GestureDetector(
-                          onTap: () => showDialog<void>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Delete comment?'),
-                              content: const Text('This cannot be undone.'),
-                              actions: [
-                                TextButton(
-                                    onPressed: () => Navigator.pop(ctx),
-                                    child: const Text('Cancel')),
-                                TextButton(
-                                  onPressed: () {
-                                    Navigator.pop(ctx);
-                                    onDelete?.call();
-                                  },
-                                  child: Text('Delete',
-                                      style:
-                                          TextStyle(color: AppColors.danger)),
-                                ),
-                              ],
-                            ),
-                          ),
-                          child: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 16,
-                            color: mutedColor.withValues(alpha: 0.6),
-                          ),
-                        ),
-                      ],
-                    ],
+                const SizedBox(height: 4),
+                Text(
+                  comment.body,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    color: textColor.withValues(alpha: 0.85),
+                    height: 1.55,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    comment.body,
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      color: textColor.withValues(alpha: 0.85),
-                      height: 1.55,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1513,14 +1058,7 @@ class _ReflectionsFeedSection extends StatelessWidget {
                 ? '${excerpt.substring(0, 120)}…'
                 : excerpt;
 
-            final wordCount = content.trim().isEmpty
-                ? 0
-                : content
-                    .trim()
-                    .split(RegExp(r'\s+'))
-                    .where((w) => w.isNotEmpty)
-                    .length;
-            final readMins = (wordCount / 200).ceil().clamp(1, 99);
+            final readMins = readingMinutes(countWords(content));
 
             return GestureDetector(
               onTap: () => onTapReflection(r),
@@ -1640,163 +1178,6 @@ class _ReflectionsFeedSection extends StatelessWidget {
                 ),
                 Divider(color: divColor.withValues(alpha: 0.5), height: 0),
               ]),
-            );
-          }),
-        const SizedBox(height: 24),
-      ]),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// COMMUNITY RESPOND SECTION
-// Inline reply thread for write backs viewed in CommunityEntryViewer.
-// Uses reflection_replies table, distinct from community_comments.
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _CommunityRespondSection extends StatelessWidget {
-  final List<CommunityComment> replies;
-  final bool loading;
-  final TextEditingController controller;
-  final bool isAnon;
-  final bool submitting;
-  final bool isDark;
-  final Color textColor;
-  final Color mutedColor;
-  final ValueChanged<bool> onAnonChanged;
-  final VoidCallback onSubmit;
-
-  const _CommunityRespondSection({
-    required this.replies,
-    required this.loading,
-    required this.controller,
-    required this.isAnon,
-    required this.submitting,
-    required this.isDark,
-    required this.textColor,
-    required this.mutedColor,
-    required this.onAnonChanged,
-    required this.onSubmit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final divColor = isDark ? AppColors.dividerDark : AppColors.dividerLight;
-    final cardBg = isDark
-        ? Colors.white.withValues(alpha: 0.05)
-        : Colors.black.withValues(alpha: 0.03);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Divider(color: divColor, thickness: 0.5),
-        const SizedBox(height: 16),
-        Text('Responses',
-            style: GoogleFonts.crimsonPro(
-                fontSize: 22, fontWeight: FontWeight.w700, color: textColor)),
-        const SizedBox(height: 12),
-        Container(
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: divColor.withValues(alpha: 0.5)),
-          ),
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: controller,
-                maxLines: 3,
-                minLines: 1,
-                style: GoogleFonts.inter(
-                    fontSize: 14, color: textColor, height: 1.5),
-                decoration: InputDecoration(
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                  hintText: 'Your response...',
-                  hintStyle: GoogleFonts.inter(
-                      fontSize: 14,
-                      color: mutedColor,
-                      fontStyle: FontStyle.italic),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(children: [
-                GestureDetector(
-                  onTap: () => onAnonChanged(!isAnon),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
-                      width: 15,
-                      height: 15,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(4),
-                        color: isAnon ? AppColors.accent : Colors.transparent,
-                        border: Border.all(
-                            color: isAnon
-                                ? AppColors.accent
-                                : mutedColor.withValues(alpha: 0.5),
-                            width: 1.5),
-                      ),
-                      child: isAnon
-                          ? const Icon(Icons.check,
-                              size: 10, color: Colors.white)
-                          : null,
-                    ),
-                    const SizedBox(width: 5),
-                    Text('Anonymous',
-                        style:
-                            GoogleFonts.inter(fontSize: 11, color: mutedColor)),
-                  ]),
-                ),
-                const Spacer(),
-                GestureDetector(
-                  onTap: submitting ? null : onSubmit,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                          color: AppColors.accent.withValues(alpha: 0.4)),
-                    ),
-                    child: submitting
-                        ? SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 1.5, color: AppColors.accent))
-                        : Text('Reply',
-                            style: GoogleFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.accent)),
-                  ),
-                ),
-              ]),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        if (loading)
-          const Center(child: CircularProgressIndicator())
-        else if (replies.isEmpty)
-          Text('No responses yet.',
-              style: GoogleFonts.crimsonPro(
-                  fontSize: 15, fontStyle: FontStyle.italic, color: mutedColor))
-        else
-          ...replies.map((r) {
-            final isSelf = r.userId == CloudflareService.instance.userId;
-            return _CommentCard(
-              comment: r,
-              isDark: isDark,
-              textColor: textColor,
-              mutedColor: mutedColor,
-              currentUserImagePath: isSelf
-                  ? context.read<CommunityState>().profileImagePath
-                  : null,
             );
           }),
         const SizedBox(height: 24),

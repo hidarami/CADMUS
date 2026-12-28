@@ -243,5 +243,5 @@ token; everything else needs `Authorization: Bearer <JWT>`.
 | Reflections | `POST /writebacks`, `PATCH/DELETE /writebacks/:id`, `POST /writebacks/:id/publish`, `GET /writebacks`, `GET /writebacks/mine`, `GET /writebacks/received`, `GET /writebacks/:id`, `GET/POST /reflections/:id/replies` |
 | Media | `POST /media/avatar`, `POST /media/share-card`, `GET /media/*` (R2), `POST /profile/backfill` |
 
-The app never hard-fails when this API is unreachable or unconfigured —
-see the contract in `lib/services/backend_service.dart`.
+Local writing stays available when the API is unreachable or unconfigured.
+See [the Flutter client](lib/services/cloudflare_service.dart) for request handling.

@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/entry.dart';
-import '../providers/palette_state.dart';
 import '../providers/app_state.dart';
 import '../theme/app_colors.dart';
 import 'community/community_search_screen.dart';
@@ -279,12 +278,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final dark = appState.isDarkMode;
-    final atmo = context.watch<PaletteState>();
-    final sanctuaryOn = appState.isSanctuaryEnabled;
-
-    if (appState.isLocked) {
+    final (dark, sanctuaryOn, locked) = context.select(
+      (AppState s) => (s.isDarkMode, s.isSanctuaryEnabled, s.isLocked),
+    );
+    if (locked) {
       return const LockScreen();
     }
 
@@ -306,7 +303,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ];
 
     return Scaffold(
-      backgroundColor: atmo.backgroundFor(dark),
+      backgroundColor: dark ? AppColors.normalDark : AppColors.normalLight,
       body: Stack(
         children: [
           IndexedStack(index: safeIndex, children: [

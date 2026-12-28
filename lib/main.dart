@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 
 import 'providers/app_state.dart';
 import 'providers/palette_state.dart';
-import 'providers/editor_state.dart';
 import 'providers/community_state.dart';
 import 'screens/splash_screen.dart';
 import 'services/cloudflare_service.dart';
@@ -39,18 +38,18 @@ class CadmusApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => AppState()),
         ChangeNotifierProvider(create: (_) => PaletteState()),
-        ChangeNotifierProvider(create: (_) => EditorState()),
         ChangeNotifierProvider(create: (_) => CommunityState()),
       ],
-      child: Consumer<AppState>(
-        builder: (context, appState, _) {
+      child: Selector<AppState, bool>(
+        selector: (_, state) => state.isDarkMode,
+        builder: (context, dark, _) {
           return MaterialApp(
             navigatorKey: DeepLinkService.instance.navigatorKey,
             title: 'Cadmus',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,
-            themeMode: appState.isDarkMode ? ThemeMode.dark : ThemeMode.light,
+            themeMode: dark ? ThemeMode.dark : ThemeMode.light,
             home: const SplashScreen(),
           );
         },

@@ -262,27 +262,6 @@ class DatabaseHelper {
     }
   }
 
-  // ── Utility ───────────────────────────────────────────────────────────────
-
-  /// Logs an internal app event (writing session, atmosphere change, etc.)
-  Future<void> log(String category, String detail) async {
-    final db = await database;
-    await db.insert('app_log', {
-      'timestamp': DateTime.now().toIso8601String(),
-      'category': category,
-      'detail': detail,
-    });
-  }
-
-  /// Hard-deletes all data. Used in Settings → "Erase Everything".
-  Future<void> nukeAll() async {
-    final db = await database;
-    await db.delete('entry_versions');
-    await db.delete('entries');
-    await db.delete('stories');
-    await db.delete('app_log');
-  }
-
   /// v10: a piece no longer needs a collection, so entries.storyId becomes
   /// nullable. SQLite can't change a column's constraints in place, so the
   /// table is rebuilt.
@@ -355,13 +334,5 @@ class DatabaseHelper {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_versions_entryId ON entry_versions (entryId)',
     );
-  }
-
-  /// Returns the total size of the DB file in bytes (for Settings info).
-  Future<int> dbSizeBytes() async {
-    final db = await database;
-    final result = await db.rawQuery(
-        "SELECT page_count * page_size as size FROM pragma_page_count(), pragma_page_size()");
-    return (result.first['size'] as int?) ?? 0;
   }
 }

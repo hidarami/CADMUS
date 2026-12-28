@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/document_metadata.dart';
+import '../../models/reading_time.dart';
 import '../../models/published_entry.dart';
 import '../../providers/community_state.dart';
 import '../../theme/tokens.dart';
@@ -28,8 +29,7 @@ class EditorialEntryRow extends StatelessWidget {
     final bookmarked = state.isBookmarked(entry.id);
     final image = entry.headerImage;
     final date = DateFormat.MMMd().format(entry.createdAt);
-    final words = RegExp(r'\S+').allMatches(entry.content).length;
-    final minutes = (words / 200).ceil().clamp(1, 999);
+    final minutes = readingMinutes(entry.wordCount, limit: 999);
     final author = entry.isOwner && !entry.isAnonymous
         ? state.profileDisplayName ?? entry.authorLabel
         : entry.authorLabel;

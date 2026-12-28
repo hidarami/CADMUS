@@ -68,6 +68,6 @@ cheapest possible bug filter.
 
 ## Backend cutover (only when migrating providers)
 
-See `MIGRATION_SUPABASE_TO_POCKETBASE.md`. Do not tag a release mid-cutover — run
-the full cutover test matrix against the new backend first, and keep
-`BACKEND=supabase` as the documented rollback.
+Verify sign-in, publishing, withdrawal, replies, and offline writing before
+tagging a release. Keep the previous compatible app and Worker builds for
+rollback. The app uses one Cloudflare client.

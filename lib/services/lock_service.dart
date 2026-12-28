@@ -92,33 +92,18 @@ class LockService {
     await p.setBool(_kBiometric, v);
   }
 
-  Future<bool> authenticateWithBiometric() async {
+  Future<bool> authenticateAppUnlock() async {
     try {
-      final result = await _localAuth.authenticate(
-        localizedReason: 'Unlock Cadmus',
+      return await _localAuth.authenticate(
+        localizedReason: 'Unlock Cadmus to continue writing',
         options: const AuthenticationOptions(
-          biometricOnly: false, // Allow side-mounted fingerprint sensors
+          biometricOnly: false,
           stickyAuth: true,
           useErrorDialogs: true,
         ),
       );
-      debugPrint('[LockService] Biometric auth result: $result');
-      return result;
     } on PlatformException catch (e) {
-      debugPrint(
-          '[LockService] Biometric auth failed: ${e.code} - ${e.message}');
-      if (e.code == 'NotAvailable') {
-        debugPrint('[LockService] Biometric hardware not available');
-      } else if (e.code == 'NotEnrolled') {
-        debugPrint('[LockService] No biometrics enrolled on device');
-      } else if (e.code == 'LockedOut') {
-        debugPrint('[LockService] Biometric locked out (too many attempts)');
-      } else if (e.code == 'PermanentlyLockedOut') {
-        debugPrint('[LockService] Biometric permanently locked out');
-      }
-      return false;
-    } catch (e) {
-      debugPrint('[LockService] Unexpected biometric error: $e');
+      debugPrint('[LockService] Biometric auth failed: ${e.code}');
       return false;
     }
   }

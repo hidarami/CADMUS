@@ -44,9 +44,9 @@ class EditorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider(
-    create: (_) => EditorState(),
-    child: _EditorPage(entry: entry),
-  );
+        create: (_) => EditorState(),
+        child: _EditorPage(entry: entry),
+      );
 }
 
 class _EditorPage extends StatefulWidget {
@@ -128,11 +128,11 @@ class _EditorScreenState extends State<_EditorPage>
   // ── Save ───────────────────────────────────────────────────────────────────
 
   String _snapshotMetadata(Entry entry) => jsonEncode({
-    'documentMetadata': entry.document.encode(),
-    'textAlignment': entry.textAlignment,
-    'headerImage': entry.headerImage,
-    'headerImageRatio': entry.headerImageRatio,
-  });
+        'documentMetadata': entry.document.encode(),
+        'textAlignment': entry.textAlignment,
+        'headerImage': entry.headerImage,
+        'headerImageRatio': entry.headerImageRatio,
+      });
 
   Future<void> _performSave() async {
     if (!mounted) return;
@@ -193,9 +193,11 @@ class _EditorScreenState extends State<_EditorPage>
     }
   }
 
-  void _scheduleSave() {
+  void _scheduleSave({bool recount = false}) {
     _changedInSession = true;
-    context.read<EditorState>().onContentChanged(plainTextFromBlocks(_blocks));
+    context.read<EditorState>().onContentChanged(
+          recount ? plainTextFromBlocks(_blocks) : null,
+        );
   }
 
   // ── Auto-save with version snapshot ───────────────────────────────────────
@@ -481,11 +483,11 @@ class _EditorScreenState extends State<_EditorPage>
     _bodyChanged = true;
     // Update text alignment from canvas
     final canvasState = _canvasKey.currentState;
-    if (canvasState != null) {
+    if (canvasState != null &&
+        _entry.textAlignment != canvasState.textAlignment) {
       _entry = _entry.copyWith(textAlignment: canvasState.textAlignment);
     }
-    // Trigger EditorState auto-save debounce
-    _scheduleSave();
+    _scheduleSave(recount: true);
   }
 
   // ── Version history ────────────────────────────────────────────────────────
@@ -512,8 +514,8 @@ class _EditorScreenState extends State<_EditorPage>
                     : _entry.document;
                 _entry = _entry.copyWith(
                   document: doc,
-                  textAlignment: meta['textAlignment'] as String? ??
-                      _entry.textAlignment,
+                  textAlignment:
+                      meta['textAlignment'] as String? ?? _entry.textAlignment,
                   headerImage: meta['headerImage'] as String?,
                   headerImageRatio: meta['headerImageRatio'] as String?,
                   clearHeaderImage: meta['headerImage'] == null,
@@ -525,7 +527,7 @@ class _EditorScreenState extends State<_EditorPage>
             _canvasKey.currentState?.restoreBlocks(blocks);
             _bodyChanged = true;
             setState(() {});
-            _scheduleSave();
+            _scheduleSave(recount: true);
             ScaffoldMessenger.of(
               context,
             ).showSnackBar(const SnackBar(content: Text('Version restored.')));
@@ -597,6 +599,40 @@ class _EditorScreenState extends State<_EditorPage>
   }
 
   // ── Reflection: Submit privately (writer + origin author only) ────────────
+  Map<String, dynamic> _replyData(
+    ReflectionHeaderBlock headerBlock,
+    CommunityState communityState, {
+    required bool private,
+    String? category,
+    String? displayName,
+  }) =>
+      {
+        'id': _entry.id,
+        'origin_entry_id': headerBlock.originEntryId,
+        'inspiration_id': headerBlock.inspirationId,
+        'user_id': CloudflareService.instance.userId,
+        'origin_author_id': headerBlock.originAuthorId,
+        'title': _titleController.text.trim(),
+        'content': _entry.content,
+        'blocks_json': serializeBlocks(_blocks),
+        'is_private': private,
+        'is_anonymous': false,
+        'display_name':
+            private ? communityState.profileDisplayName : displayName,
+        'header_image': _entry.headerImage,
+        'header_image_ratio': _entry.headerImageRatio,
+        'category': category,
+        'profile_image_url': communityState.profileImageUrl,
+        'clap_count': 0,
+        'reply_count': 0,
+        'origin_title': headerBlock.originTitle,
+        'origin_author': headerBlock.originAuthor,
+        'origin_excerpt': headerBlock.originExcerpt,
+        'origin_header_image': headerBlock.originHeaderImage,
+        'inspiration_author': headerBlock.inspirationAuthor,
+        'inspiration_title': headerBlock.inspirationTitle,
+      };
+
   Future<void> _submitReflectionPrivately() async {
     if (!CloudflareService.instance.isAuthenticated) return;
     await _performSave();
@@ -604,32 +640,8 @@ class _EditorScreenState extends State<_EditorPage>
     if (_blocks.isEmpty || _blocks.first is! ReflectionHeaderBlock) return;
     final headerBlock = _blocks.first as ReflectionHeaderBlock;
     final communityState = context.read<CommunityState>();
-    final map = <String, dynamic>{
-      'id': _entry.id,
-      'origin_entry_id': headerBlock.originEntryId,
-      'inspiration_id': headerBlock.inspirationId,
-      'user_id': CloudflareService.instance.userId,
-      'origin_author_id': headerBlock.originAuthorId,
-      'title': _titleController.text.trim(),
-      'content': _entry.content,
-      'blocks_json': serializeBlocks(_blocks),
-      'is_private': true,
-      'is_anonymous': false,
-      'display_name': communityState.profileDisplayName,
-      'header_image': _entry.headerImage,
-      'header_image_ratio': _entry.headerImageRatio,
-      'category': null,
-      'profile_image_url': communityState.profileImageUrl,
-      'clap_count': 0,
-      'reply_count': 0,
-      'origin_title': headerBlock.originTitle,
-      'origin_author': headerBlock.originAuthor,
-      'origin_excerpt': headerBlock.originExcerpt,
-      'origin_header_image': headerBlock.originHeaderImage,
-      'inspiration_author': headerBlock.inspirationAuthor,
-      'inspiration_title': headerBlock.inspirationTitle,
-    };
-    await communityState.submitWriteBackMap(map);
+    final map = _replyData(headerBlock, communityState, private: true);
+    await communityState.submitWriteBack(map);
   }
 
   // ── Reflection: Submit to Sanctuary ───────────────────────────────────────
@@ -660,33 +672,10 @@ class _EditorScreenState extends State<_EditorPage>
       debugPrint('[editor_screen] $e');
     }
 
-    final map = <String, dynamic>{
-      'id': _entry.id,
-      'origin_entry_id': headerBlock.originEntryId,
-      'inspiration_id': headerBlock.inspirationId,
-      'user_id': CloudflareService.instance.userId,
-      'origin_author_id': headerBlock.originAuthorId,
-      'title': _titleController.text.trim(),
-      'content': _entry.content,
-      'blocks_json': serializeBlocks(_blocks),
-      'is_private': false,
-      'is_anonymous': false,
-      'display_name': displayName,
-      'header_image': _entry.headerImage,
-      'header_image_ratio': _entry.headerImageRatio,
-      'category': originCategory,
-      'profile_image_url': communityState.profileImageUrl,
-      'clap_count': 0,
-      'reply_count': 0,
-      'origin_title': headerBlock.originTitle,
-      'origin_author': headerBlock.originAuthor,
-      'origin_excerpt': headerBlock.originExcerpt,
-      'origin_header_image': headerBlock.originHeaderImage,
-      'inspiration_author': headerBlock.inspirationAuthor,
-      'inspiration_title': headerBlock.inspirationTitle,
-    };
+    final map = _replyData(headerBlock, communityState,
+        private: false, category: originCategory, displayName: displayName);
 
-    final ok = await communityState.submitWriteBackMap(map);
+    final ok = await communityState.submitWriteBack(map);
     if (!mounted) return;
     if (ok) {
       final published = _entry.copyWith(moodColor: 'reflection');
@@ -709,9 +698,10 @@ class _EditorScreenState extends State<_EditorPage>
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final dark = appState.isDarkMode;
-    final fontName = appState.preferredFont;
+    final (dark, fontName, communityEnabled) = context.select(
+      (AppState state) =>
+          (state.isDarkMode, state.preferredFont, state.isSanctuaryEnabled),
+    );
     final bg = context.watch<PaletteState>().backgroundFor(dark);
 
     return PopScope(
@@ -739,18 +729,16 @@ class _EditorScreenState extends State<_EditorPage>
                   onPreview: _showPreview,
                   onDuplicate: _duplicate,
                   onImageExport: _exportAsImage,
-                  onPublish: appState.isSanctuaryEnabled &&
-                          !_isReflectionEntry &&
-                          !_isPublished
-                      ? _reviewPublication
-                      : null,
+                  onPublish:
+                      communityEnabled && !_isReflectionEntry && !_isPublished
+                          ? _reviewPublication
+                          : null,
                   isPublished: _isPublished,
                   updatingSanctuary: _updatingSanctuary,
                   onUpdateSanctuary: _updateSanctuary,
                   isReflectionEntry: _isReflectionEntry,
-                  onSubmitReflection: _isReflectionEntry
-                      ? _submitReflectionToSanctuary
-                      : null,
+                  onSubmitReflection:
+                      _isReflectionEntry ? _submitReflectionToSanctuary : null,
                   onSendPrivateReply: _isReflectionEntry
                       ? () => _runWithBlockingLoader(_submitReflectionPrivately)
                       : null,

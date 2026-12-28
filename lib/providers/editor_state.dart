@@ -47,14 +47,15 @@ class EditorState extends ChangeNotifier {
     _hasUnsavedChanges = false;
   }
 
-  /// Called on every content change with the entry's plain text.
-  void onContentChanged(String content) {
-    _updateWordCount(content);
+  /// Metadata changes still need a save but don't affect the word count.
+  void onContentChanged([String? content]) {
+    final previous = _wordCount;
+    if (content != null) _updateWordCount(content);
+    final updateStatus = !_hasUnsavedChanges || previous != _wordCount;
     _change++;
     _hasUnsavedChanges = true;
     _scheduleAutoSave();
-    // The word count changes on every keystroke, so listeners rebuild anyway.
-    notifyListeners();
+    if (updateStatus) notifyListeners();
   }
 
   void _updateWordCount(String content) {

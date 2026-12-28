@@ -32,12 +32,7 @@ class _ReadingAppearanceSheet extends StatelessWidget {
           Wrap(
             spacing: Tokens.relatedSpacing,
             children: [
-              for (final font in [
-                'crimsonPro',
-                'ebGaramond',
-                'lora',
-                'spectral',
-              ])
+              for (final font in AppTypography.curatedReadingFonts)
                 ChoiceChip(
                   label: Text(AppTypography.fontDisplayNames[font] ?? font),
                   selected: app.preferredFont == font,

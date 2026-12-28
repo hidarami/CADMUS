@@ -174,37 +174,4 @@ class ImageService {
   Future<String?> pickInlineImage(BuildContext context) async {
     return pickAndSave(context: context, allowCrop: true);
   }
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // CLEANUP
-  // ─────────────────────────────────────────────────────────────────────────
-
-  /// Deletes an image file from app storage.
-  /// Call when user removes a header or inline image from an entry.
-  Future<void> deleteImage(String path) async {
-    try {
-      final file = File(path);
-      if (await file.exists()) {
-        await file.delete();
-      }
-    } catch (_) {
-      // Silently ignore — file might have already been removed.
-    }
-  }
-
-  /// Returns total size of all stored images in bytes.
-  Future<int> totalStorageBytes() async {
-    try {
-      final dir = await _getImageDir();
-      int total = 0;
-      await for (final entity in dir.list()) {
-        if (entity is File) {
-          total += await entity.length();
-        }
-      }
-      return total;
-    } catch (_) {
-      return 0;
-    }
-  }
 }

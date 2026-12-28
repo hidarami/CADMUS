@@ -6,7 +6,6 @@ import '../models/featured_ranking.dart';
 import '../models/published_entry.dart';
 import '../models/document_metadata.dart';
 import '../data/entry_dao.dart';
-import '../models/community_comment.dart';
 import '../models/entry.dart';
 import '../services/cloudflare_service.dart';
 import '../services/notification_service.dart';
@@ -15,35 +14,25 @@ class CommunityState extends ChangeNotifier {
   // Auto-load profile from SharedPreferences immediately on creation.
   // This ensures avatar/username are available before any screen calls loadProfile().
   CommunityState() {
-    SharedPreferences.getInstance().then((prefs) {
-      _profileDisplayName = prefs.getString('communityDisplayName');
-      _profileImagePath = prefs.getString('communityProfileImage');
-      _profileBannerPath = prefs.getString('communityProfileBanner');
-      _profileBio = prefs.getString('communityProfileBio');
-      notifyListeners();
-    });
+    unawaited(_readProfile());
   }
 
-  List<PublishedEntry> _feed = [];
-  List<PublishedEntry> _myPosts = [];
+  final Map<String, PublishedEntry> _feed = {};
+  final Map<String, PublishedEntry> _myPosts = {};
   bool _feedLoading = false;
-  bool _myPostsLoading = false;
   int _totalUniqueViews = 0;
   int get totalUniqueViews => _totalUniqueViews;
   bool _hasMore = true;
   int _page = 0;
   static const int _pageSize = 20;
-  String? _error;
 
   /// The feed as the reader sees it: blocked authors are filtered out
   /// locally (the raw [_feed] cache stays for bookmarks/lookups).
   List<PublishedEntry> get feed =>
-      _feed.where((e) => !_blockedIds.contains(e.userId)).toList();
-  List<PublishedEntry> get myPosts => _myPosts;
+      _feed.values.where((e) => !_blockedIds.contains(e.userId)).toList();
+  List<PublishedEntry> get myPosts => _myPosts.values.toList(growable: false);
   bool get feedLoading => _feedLoading;
-  bool get myPostsLoading => _myPostsLoading;
   bool get hasMore => _hasMore;
-  String? get error => _error;
 
   // ── Profile cache ──────────────────────────────────────────────────────────
   String? _profileDisplayName;
@@ -57,7 +46,9 @@ class CommunityState extends ChangeNotifier {
   String? get profileBannerPath => _profileBannerPath;
   String? get profileBio => _profileBio;
 
-  Future<void> loadProfile() async {
+  Future<void> loadProfile() => _readProfile();
+
+  Future<void> _readProfile() async {
     final prefs = await SharedPreferences.getInstance();
     _profileDisplayName = prefs.getString('communityDisplayName');
     _profileImagePath = prefs.getString('communityProfileImage');
@@ -67,7 +58,11 @@ class CommunityState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> saveProfile({String? name, String? imagePath, String? bannerPath, String? bio}) async {
+  Future<void> saveProfile(
+      {String? name,
+      String? imagePath,
+      String? bannerPath,
+      String? bio}) async {
     final prefs = await SharedPreferences.getInstance();
     if (name != null) {
       _profileDisplayName = name;
@@ -79,7 +74,8 @@ class CommunityState extends ChangeNotifier {
       notifyListeners();
       // Upload so OTHER users can see this avatar too. This is the piece
       // that was missing before — local paths never left the device.
-      final url = await CloudflareService.instance.uploadProfileImage(imagePath);
+      final url =
+          await CloudflareService.instance.uploadProfileImage(imagePath);
       if (url != null) {
         _profileImageUrl = url;
         await prefs.setString('communityProfileImageUrl', url);
@@ -99,18 +95,11 @@ class CommunityState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ── Featured entry — fully automatic, never user-controlled ────────────────
-  // There is no manual pin anymore. See lib/models/featured_ranking.dart for
-  // the ranking used to pick it — same formula every visitor sees, so the
-  // featured slot is always filled whenever there's at least one entry.
-
   PublishedEntry? _featuredEntry;
   String? _featuredReason;
-  List<PublishedEntry> _featuredItems = [];
 
   PublishedEntry? get featuredEntry => _featuredEntry;
   String? get featuredReason => _featuredReason;
-  List<PublishedEntry> get featuredItems => _featuredItems;
 
   /// Asks the server for the featured ranking (the same answer for every
   /// viewer). Offline, falls back to the client ranking over the loaded
@@ -120,24 +109,13 @@ class CommunityState extends ChangeNotifier {
       final data = await CloudflareService.instance.getRankedFeatured();
       final hero = data?['hero'];
       if (data != null && hero is Map) {
-        final entry =
-            PublishedEntry.fromMap(Map<String, dynamic>.from(hero));
+        final entry = PublishedEntry.fromMap(Map<String, dynamic>.from(hero));
         // A blocked author's piece never takes the hero, even when pinned
         // or scheduled server-side before the block existed.
         if (!_blockedIds.contains(entry.userId)) {
           entry.isOwner = entry.userId == CloudflareService.instance.userId;
           _featuredEntry = entry;
           _featuredReason = data['reason'] as String?;
-          final items = data['items'];
-          if (items is List) {
-            _featuredItems = items
-                .whereType<Map>()
-                .where((m) =>
-                    !_blockedIds.contains(m['user_id']?.toString() ?? ''))
-                .map((m) => PublishedEntry.fromMap(
-                    Map<String, dynamic>.from(m)))
-                .toList();
-          }
           notifyListeners();
           return;
         }
@@ -148,30 +126,26 @@ class CommunityState extends ChangeNotifier {
     final pick = pickFeatured(feed);
     _featuredEntry = pick?.entry;
     _featuredReason = pick?.reason;
-    _featuredItems =
-        rankFeatured(feed).map((p) => p.entry).toList(growable: false);
     notifyListeners();
   }
 
   // ── Bookmarks ──────────────────────────────────────────────────────────────
-  List<String> _bookmarkedIds = [];
-  List<String> get bookmarkedIds => _bookmarkedIds;
+  final Set<String> _bookmarkedIds = {};
 
   /// Bookmarked pieces, most recently saved first. Built from snapshots
   /// (refreshed from the feed when loaded), so a piece saved today is
   /// still here after a restart with no network.
   List<PublishedEntry> get bookmarkedEntries {
-    final entries = <PublishedEntry>[];
+    final saved = <(PublishedEntry, int)>[];
     for (final id in _bookmarkedIds) {
-      final e = entryById(id);
-      if (e != null) entries.add(e);
+      final entry = _entryById(id);
+      if (entry == null) continue;
+      final date = _snapshots[id]?['saved_at'] as String?;
+      saved.add(
+          (entry, DateTime.tryParse(date ?? '')?.millisecondsSinceEpoch ?? 0));
     }
-    int savedMillis(PublishedEntry e) =>
-        DateTime.tryParse(
-            _snapshots[e.id]?['saved_at'] as String? ?? '')?.millisecondsSinceEpoch ??
-        0;
-    entries.sort((a, b) => savedMillis(b).compareTo(savedMillis(a)));
-    return entries;
+    saved.sort((a, b) => b.$2.compareTo(a.$2));
+    return [for (final item in saved) item.$1];
   }
 
   /// Pieces part-way through (3%..97% read), most recently read first —
@@ -180,12 +154,12 @@ class CommunityState extends ChangeNotifier {
     final out = <(PublishedEntry, double)>[];
     _readProgress.forEach((id, p) {
       if (p >= 0.03 && p <= 0.97) {
-        final e = entryById(id);
+        final e = _entryById(id);
         if (e != null) out.add((e, p));
       }
     });
-    out.sort((a, b) => (_readLastAt[b.$1.id] ?? 0)
-        .compareTo(_readLastAt[a.$1.id] ?? 0));
+    out.sort((a, b) =>
+        (_readLastAt[b.$1.id] ?? 0).compareTo(_readLastAt[a.$1.id] ?? 0));
     return out;
   }
 
@@ -203,52 +177,45 @@ class CommunityState extends ChangeNotifier {
   Map<String, int> _readLastAt = {};
   DateTime? _lastProgressPersist;
 
-  Map<String, double> get readProgress => _readProgress;
-  Map<String, int> get readLastAt => _readLastAt;
-
   Map<String, dynamic> _snapshotFromEntry(
     PublishedEntry e, {
     String? savedAt,
-  }) => {
-    'id': e.id,
-    'title': e.title,
-    'author': e.authorLabel,
-    'author_id': e.userId,
-    'excerpt': e.preview(160),
-    'category': e.category,
-    'literary_form': e.literaryForm.name,
-    'entry_date': e.entryDate?.toIso8601String(),
-    'author_image_url': e.authorImageUrl,
-    'created_at': e.createdAt.toIso8601String(),
-    'saved_at': savedAt ?? DateTime.now().toIso8601String(),
-  };
+  }) =>
+      {
+        'id': e.id,
+        'title': e.title,
+        'author': e.authorLabel,
+        'author_id': e.userId,
+        'excerpt': e.preview(160),
+        'category': e.category,
+        'literary_form': e.literaryForm.name,
+        'entry_date': e.entryDate?.toIso8601String(),
+        'author_image_url': e.authorImageUrl,
+        'created_at': e.createdAt.toIso8601String(),
+        'saved_at': savedAt ?? DateTime.now().toIso8601String(),
+      };
 
   PublishedEntry _entryFromSnapshot(Map<String, dynamic> s) => PublishedEntry(
-    id: s['id'] as String,
-    userId: s['author_id']?.toString() ?? '',
-    title: s['title'] as String? ?? '',
-    content: s['excerpt'] as String? ?? '',
-    category: s['category'] as String?,
-    literaryForm: LiteraryForm.fromName(s['literary_form']),
-    entryDate: DateTime.tryParse(s['entry_date'] as String? ?? ''),
-    displayName: s['author'] as String?,
-    isAnonymous: (s['author'] as String? ?? '') == 'Anonymous',
-    authorImageUrl: s['author_image_url'] as String?,
-    createdAt:
-        DateTime.tryParse(s['created_at'] as String? ?? '') ??
-        DateTime.tryParse(s['saved_at'] as String? ?? '') ??
-        DateTime.now(),
-  );
+        id: s['id'] as String,
+        userId: s['author_id']?.toString() ?? '',
+        title: s['title'] as String? ?? '',
+        content: s['excerpt'] as String? ?? '',
+        category: s['category'] as String?,
+        literaryForm: LiteraryForm.fromName(s['literary_form']),
+        entryDate: DateTime.tryParse(s['entry_date'] as String? ?? ''),
+        displayName: s['author'] as String?,
+        isAnonymous: (s['author'] as String? ?? '') == 'Anonymous',
+        authorImageUrl: s['author_image_url'] as String?,
+        createdAt: DateTime.tryParse(s['created_at'] as String? ?? '') ??
+            DateTime.tryParse(s['saved_at'] as String? ?? '') ??
+            DateTime.now(),
+      );
 
   /// The best local copy of a piece we have: feed/my-posts entry if loaded,
   /// otherwise its saved snapshot.
-  PublishedEntry? entryById(String entryId) {
-    for (final e in _feed) {
-      if (e.id == entryId) return e;
-    }
-    for (final e in _myPosts) {
-      if (e.id == entryId) return e;
-    }
+  PublishedEntry? _entryById(String entryId) {
+    final loaded = _feed[entryId] ?? _myPosts[entryId];
+    if (loaded != null) return loaded;
     final snap = _snapshots[entryId];
     return snap == null ? null : _entryFromSnapshot(snap);
   }
@@ -260,20 +227,14 @@ class CommunityState extends ChangeNotifier {
 
   Future<void> loadBookmarks() async {
     final prefs = await SharedPreferences.getInstance();
-    _bookmarkedIds = prefs
-        .getKeys()
-        .where((k) =>
-            k.startsWith('bookmark_') && (prefs.getBool(k) ?? false))
-        .map((k) => k.replaceFirst('bookmark_', ''))
-        .toList();
-
+    _bookmarkedIds.clear();
     final raw = prefs.getString(_kSnapshots);
     if (raw != null) {
       try {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
-          _snapshots = decoded.map((k, v) => MapEntry(
-              k.toString(), Map<String, dynamic>.from(v as Map)));
+          _snapshots = decoded.map((k, v) =>
+              MapEntry(k.toString(), Map<String, dynamic>.from(v as Map)));
         }
       } catch (_) {
         _snapshots = {};
@@ -283,7 +244,9 @@ class CommunityState extends ChangeNotifier {
     _readProgress = {};
     _readLastAt = {};
     for (final k in prefs.getKeys()) {
-      if (k.startsWith('read_progress_')) {
+      if (k.startsWith('bookmark_') && (prefs.getBool(k) ?? false)) {
+        _bookmarkedIds.add(k.substring('bookmark_'.length));
+      } else if (k.startsWith('read_progress_')) {
         final v = prefs.getDouble(k);
         if (v != null) _readProgress[k.substring(14)] = v;
       } else if (k.startsWith('read_last_')) {
@@ -294,22 +257,21 @@ class CommunityState extends ChangeNotifier {
 
     // Refresh snapshots from the loaded feed where we can.
     var changed = false;
-    for (final e in _feed) {
+    for (final e in _feed.values) {
       final existing = _snapshots[e.id];
       if (existing != null || _bookmarkedIds.contains(e.id)) {
-        _snapshots[e.id] = _snapshotFromEntry(e,
-            savedAt: existing?['saved_at'] as String?);
+        _snapshots[e.id] =
+            _snapshotFromEntry(e, savedAt: existing?['saved_at'] as String?);
         changed = true;
       }
     }
     // Bookmarks with no snapshot yet (saved before snapshots existed):
     // fetch them so Saved works beyond the loaded feed.
-    for (final id in _bookmarkedIds) {
+    for (final id in _bookmarkedIds.toList()) {
       if (_snapshots.containsKey(id)) continue;
       try {
-        final fetched =
-            await CloudflareService.instance.getPublishedEntry(id);
-        if (fetched != null) {
+        final fetched = await CloudflareService.instance.getPublishedEntry(id);
+        if (fetched != null && isBookmarked(id)) {
           _snapshots[id] = _snapshotFromEntry(fetched);
           changed = true;
         }
@@ -329,19 +291,16 @@ class CommunityState extends ChangeNotifier {
   /// in step. Feed, viewer and the Saved segment all go through here.
   Future<void> setBookmark(String entryId, bool value,
       {PublishedEntry? entry}) async {
-    if (value && !_bookmarkedIds.contains(entryId)) {
-      _bookmarkedIds = [..._bookmarkedIds, entryId];
-    } else if (!value) {
-      _bookmarkedIds = _bookmarkedIds.where((id) => id != entryId).toList();
-    }
     if (value) {
-      final source = entry ?? entryById(entryId);
+      _bookmarkedIds.add(entryId);
+      final source = entry ?? _entryById(entryId);
       if (source != null) {
         final existing = _snapshots[entryId];
         _snapshots[entryId] = _snapshotFromEntry(source,
             savedAt: existing?['saved_at'] as String?);
       }
     } else {
+      _bookmarkedIds.remove(entryId);
       _snapshots.remove(entryId);
     }
     notifyListeners();
@@ -362,22 +321,22 @@ class CommunityState extends ChangeNotifier {
     final p = progress.clamp(0.0, 1.0);
     final prev = _readProgress[entryId];
     _readProgress[entryId] = p;
-    _readLastAt[entryId] = DateTime.now().millisecondsSinceEpoch;
-    if (entry != null && !_snapshots.containsKey(entryId)) {
-      _snapshots[entryId] = _snapshotFromEntry(entry);
-    }
     final now = DateTime.now();
+    final timestamp = now.millisecondsSinceEpoch;
+    _readLastAt[entryId] = timestamp;
+    final needsSnapshot = entry != null && !_snapshots.containsKey(entryId);
+    if (needsSnapshot) _snapshots[entryId] = _snapshotFromEntry(entry);
     final movedLittle = prev != null && (p - prev).abs() < 0.01;
     final recent = _lastProgressPersist != null &&
         now.difference(_lastProgressPersist!).inSeconds < 2;
-    if (movedLittle && recent) return;
+    if (!needsSnapshot && movedLittle && recent) return;
     _lastProgressPersist = now;
     notifyListeners();
     () async {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble('read_progress_$entryId', p);
-      await prefs.setInt('read_last_$entryId', _readLastAt[entryId]!);
-      await _persistSnapshots();
+      await prefs.setInt('read_last_$entryId', timestamp);
+      if (needsSnapshot) await _persistSnapshots();
     }();
   }
 
@@ -411,8 +370,7 @@ class CommunityState extends ChangeNotifier {
     }
     notifyListeners();
     // Sync with the server (union: local blocks made offline are kept).
-    final serverIds =
-        await CloudflareService.instance.getBlockedIds();
+    final serverIds = await CloudflareService.instance.getBlockedIds();
     if (serverIds != null && serverIds.isNotEmpty) {
       _blockedIds = {..._blockedIds, ...serverIds};
       await _persistBlocks();
@@ -439,10 +397,9 @@ class CommunityState extends ChangeNotifier {
   Future<void> loadFeed({bool refresh = false}) async {
     if (_feedLoading) return;
     if (refresh) {
-      _feed = [];
+      _feed.clear();
       _page = 0;
       _hasMore = true;
-      _error = null;
     }
     if (!_hasMore) return;
 
@@ -455,22 +412,14 @@ class CommunityState extends ChangeNotifier {
         limit: _pageSize,
       );
 
-      final userId = CloudflareService.instance.userId;
-      if (userId != null && entries.isNotEmpty) {
-        final clappedIds = await CloudflareService.instance.getClappedEntryIds(
-          entries.map((e) => e.id).toList(),
-        );
-        for (final e in entries) {
-          e.hasClapped = clappedIds.contains(e.id);
-          e.isOwner = e.userId == userId;
-        }
-      }
+      await _markViewerState(entries);
 
       if (entries.length < _pageSize) _hasMore = false;
       _page++;
-      _feed.addAll(entries);
+      for (final entry in entries) {
+        _feed[entry.id] = entry;
+      }
     } catch (e) {
-      _error = e.toString();
       debugPrint('[CommunityState] loadFeed: $e');
     }
 
@@ -478,29 +427,35 @@ class CommunityState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadMyPosts() async {
-    _myPostsLoading = true;
-    notifyListeners();
+  Future<void> _markViewerState(List<PublishedEntry> entries,
+      {bool mine = false}) async {
+    final api = CloudflareService.instance;
+    final id = api.userId;
+    if (id == null || entries.isEmpty) return;
+    final clapped =
+        await api.getClappedEntryIds([for (final e in entries) e.id]);
+    for (final entry in entries) {
+      entry.hasClapped = clapped.contains(entry.id);
+      entry.isOwner = mine || entry.userId == id;
+    }
+  }
 
+  Future<void> loadMyPosts() async {
+    final api = CloudflareService.instance;
     try {
-      _myPosts = await CloudflareService.instance.getMyPublishedEntries();
-      final userId = CloudflareService.instance.userId;
-      if (userId != null && _myPosts.isNotEmpty) {
-        final clappedIds = await CloudflareService.instance.getClappedEntryIds(
-          _myPosts.map((e) => e.id).toList(),
-        );
-        for (final e in _myPosts) {
-          e.hasClapped = clappedIds.contains(e.id);
-          e.isOwner = true;
-        }
-        _totalUniqueViews =
-            await CloudflareService.instance.getTotalUniqueViewsByUser(userId);
+      final entries = await api.getMyPublishedEntries();
+      await _markViewerState(entries, mine: true);
+      final id = api.userId;
+      _totalUniqueViews = id != null && entries.isNotEmpty
+          ? await api.getTotalUniqueViewsByUser(id)
+          : 0;
+      _myPosts.clear();
+      for (final entry in entries) {
+        _myPosts[entry.id] = entry;
       }
     } catch (e) {
       debugPrint('[CommunityState] loadMyPosts: $e');
     }
-
-    _myPostsLoading = false;
     notifyListeners();
   }
 
@@ -541,98 +496,51 @@ class CommunityState extends ChangeNotifier {
   }
 
   Future<void> toggleClap(String entryId) async {
-    final feedIdx = _feed.indexWhere((e) => e.id == entryId);
-    final myIdx = _myPosts.indexWhere((e) => e.id == entryId);
-
-    // Determine current clapped state from whichever cache holds it; if this
-    // entry isn't cached anywhere (e.g. opened directly from the homescreen
-    // reader, which never loads the feed), fall back to querying the backend
-    // directly so the toggle still actually persists instead of silently
-    // no-op'ing (this was the bug: it used to return early here).
-    bool wasClapped;
-    if (feedIdx != -1) {
-      wasClapped = _feed[feedIdx].hasClapped;
-    } else if (myIdx != -1) {
-      wasClapped = _myPosts[myIdx].hasClapped;
-    } else {
-      final clapped =
-          await CloudflareService.instance.getClappedEntryIds([entryId]);
-      wasClapped = clapped.contains(entryId);
+    final api = CloudflareService.instance;
+    final copies = <PublishedEntry?>{_feed[entryId], _myPosts[entryId]}
+        .whereType<PublishedEntry>()
+        .toList();
+    // A private reader may open a publication before the feed loads.
+    final wasClapped = copies.isEmpty
+        ? (await api.getClappedEntryIds([entryId])).contains(entryId)
+        : copies.first.hasClapped;
+    final previous = [
+      for (final entry in copies) (entry, entry.hasClapped, entry.clapCount)
+    ];
+    for (final entry in copies) {
+      entry.hasClapped = !wasClapped;
+      entry.clapCount =
+          (entry.clapCount + (wasClapped ? -1 : 1)).clamp(0, 999999);
     }
-
-    if (feedIdx != -1) {
-      _feed[feedIdx].hasClapped = !wasClapped;
-      _feed[feedIdx].clapCount =
-          (_feed[feedIdx].clapCount + (wasClapped ? -1 : 1)).clamp(0, 999999);
-    }
-    if (myIdx != -1) {
-      _myPosts[myIdx].hasClapped = !wasClapped;
-      _myPosts[myIdx].clapCount =
-          (_myPosts[myIdx].clapCount + (wasClapped ? -1 : 1)).clamp(0, 999999);
-    }
-    notifyListeners();
-
     _patchReflectionClapCount(entryId, wasClapped);
-
+    notifyListeners();
     try {
       if (wasClapped) {
-        await CloudflareService.instance.removeClap(entryId);
+        await api.removeClap(entryId);
       } else {
-        await CloudflareService.instance.clapEntry(entryId);
+        await api.clapEntry(entryId);
       }
-    } catch (e) {
-      // Revert on failure
-      if (feedIdx != -1) {
-        _feed[feedIdx].hasClapped = wasClapped;
-        _feed[feedIdx].clapCount =
-            (_feed[feedIdx].clapCount + (wasClapped ? 1 : -1)).clamp(0, 999999);
+    } catch (_) {
+      for (final (entry, clapped, count) in previous) {
+        entry.hasClapped = clapped;
+        entry.clapCount = count;
       }
-      if (myIdx != -1) {
-        _myPosts[myIdx].hasClapped = wasClapped;
-        _myPosts[myIdx].clapCount =
-            (_myPosts[myIdx].clapCount + (wasClapped ? 1 : -1)).clamp(0, 999999);
-      }
+      _patchReflectionClapCount(entryId, !wasClapped);
       notifyListeners();
     }
   }
 
-  Future<List<CommunityComment>> getComments(String entryId) async {
-    return CloudflareService.instance.getCommunityComments(entryId);
-  }
-
-  Future<bool> addComment({
-    required String entryId,
-    required String body,
-    bool isAnonymous = false,
-    String? displayName,
-  }) async {
-    final ok = await CloudflareService.instance.addCommunityComment(
-      entryId: entryId,
+  Future<bool> sendReply(String id, String body, {required bool anonymous}) {
+    final api = CloudflareService.instance;
+    return api.addReflectionReply(
+      reflectionId: id,
       body: body,
-      isAnonymous: isAnonymous,
-      displayName: displayName,
-      profileImageUrl: _profileImageUrl,
+      isAnonymous: anonymous,
+      displayName: anonymous
+          ? null
+          : _profileDisplayName ?? api.userEmail?.split('@').first,
+      profileImageUrl: anonymous ? null : _profileImageUrl,
     );
-    if (ok) {
-      final idx = _feed.indexWhere((e) => e.id == entryId);
-      if (idx != -1) {
-        _feed[idx].commentCount++;
-        notifyListeners();
-      }
-    }
-    return ok;
-  }
-
-  Future<bool> deleteComment({required String commentId, required String entryId}) async {
-    final ok = await CloudflareService.instance.deleteComment(commentId);
-    if (ok) {
-      final idx = _feed.indexWhere((e) => e.id == entryId);
-      if (idx != -1) {
-        _feed[idx].commentCount = (_feed[idx].commentCount - 1).clamp(0, 999999);
-        notifyListeners();
-      }
-    }
-    return ok;
   }
 
   Future<void> deletePost(String entryId) async {
@@ -641,51 +549,37 @@ class CommunityState extends ChangeNotifier {
         return;
       }
       await EntryDao.instance.setPublishedRevision(entryId, null);
-      _myPosts.removeWhere((e) => e.id == entryId);
-      _feed.removeWhere((e) => e.id == entryId);
+      _myPosts.remove(entryId);
+      _feed.remove(entryId);
       notifyListeners();
     } catch (e) {
       debugPrint('[CommunityState] deletePost: $e');
     }
   }
 
-  void refresh() => loadFeed(refresh: true);
-
   // ── Write Backs / Reflections ──────────────────────────────────────────────
 
-  List<Map<String, dynamic>> _myWriteBacks = [];
   List<Map<String, dynamic>> _receivedWriteBacks = [];
   bool _writeBacksLoading = false;
 
-  List<Map<String, dynamic>> get myWriteBacks => _myWriteBacks;
   List<Map<String, dynamic>> get receivedWriteBacks => _receivedWriteBacks;
   bool get writeBacksLoading => _writeBacksLoading;
-
-  Future<void> loadMyWriteBacks() async {
-    _writeBacksLoading = true;
-    notifyListeners();
-    _myWriteBacks = await CloudflareService.instance.getMyWriteBacks();
-    _writeBacksLoading = false;
-    notifyListeners();
-  }
 
   Future<void> loadReceivedWriteBacks() async {
     _writeBacksLoading = true;
     notifyListeners();
-    _receivedWriteBacks = await CloudflareService.instance.getReceivedWriteBacks();
+    _receivedWriteBacks =
+        await CloudflareService.instance.getReceivedWriteBacks();
     _writeBacksLoading = false;
     notifyListeners();
   }
 
-  Future<bool> submitWriteBack(dynamic reflection) async {
-    // reflection is a Reflection model — convert to map
+  Future<bool> submitWriteBack(Map<String, dynamic> map) async {
     try {
-      final map = reflection.toMap() as Map<String, dynamic>;
       final ok = await CloudflareService.instance.submitWriteBack(map);
       if (ok) {
-        // Refresh my write backs list
-        _myWriteBacks = await CloudflareService.instance.getMyWriteBacks();
-        notifyListeners();
+        loadFeed(refresh: true);
+        loadReceivedWriteBacks();
       }
       return ok;
     } catch (e) {
@@ -694,74 +588,39 @@ class CommunityState extends ChangeNotifier {
     }
   }
 
-  /// Submit from a raw map (created via EditorScreen with ReflectionHeaderBlock).
-  Future<bool> submitWriteBackMap(Map<String, dynamic> map) async {
-    try {
-      final ok = await CloudflareService.instance.submitWriteBackMap(map);
-      if (ok) {
-        loadFeed(refresh: true);
-        loadReceivedWriteBacks();
-      }
-      return ok;
-    } catch (e) {
-      debugPrint('[CommunityState] submitWriteBackMap: $e');
-      return false;
-    }
-  }
-
   Future<bool> deleteWriteBack(String id) async {
     final ok = await CloudflareService.instance.deleteWriteBack(id);
     if (ok) {
-      _myWriteBacks.removeWhere((r) => r['id'] == id);
       _receivedWriteBacks.removeWhere((r) => r['id'] == id);
-      _feed.removeWhere((e) => e.id == id); // also drop from sanctuary feed cache
+      _feed.remove(id);
       notifyListeners();
     }
     return ok;
   }
 
-  Future<bool> publishPrivateWriteBack(String id) async {
-    final ok = await CloudflareService.instance.publishWriteBack(id);
-    if (ok) {
-      final idx = _myWriteBacks.indexWhere((r) => r['id'] == id);
-      if (idx != -1) {
-        _myWriteBacks[idx] = {..._myWriteBacks[idx], 'is_private': false};
-        notifyListeners();
-      }
-      loadFeed(refresh: true);
-    }
-    return ok;
-  }
-
-  Future<void> toggleReflectionClap(String reflectionId, bool wasClapped) async {
+  Future<void> toggleReflectionClap(
+      String reflectionId, bool wasClapped) async {
     try {
       if (wasClapped) {
-        await CloudflareService.instance.removereflectionClap(reflectionId);
+        await CloudflareService.instance.removeReflectionClap(reflectionId);
       } else {
         await CloudflareService.instance.clapReflection(reflectionId);
       }
       _patchReflectionClapCount(reflectionId, wasClapped);
+      notifyListeners();
     } catch (e) {
       debugPrint('[CommunityState] toggleReflectionClap: $e');
     }
   }
 
-  /// Patches the clap count for [reflectionId] across every list that may
-  /// hold a copy of it (my write backs, received write backs, feed cache),
-  /// so every screen shows the same number without needing a refetch.
-  void _patchReflectionClapCount(String reflectionId, bool wasClapped) {
-    void patch(List<Map<String, dynamic>> list) {
-      final idx = list.indexWhere((r) => r['id'] == reflectionId);
-      if (idx != -1) {
-        final current = (list[idx]['clap_count'] as int? ?? 0);
-        list[idx] = {
-          ...list[idx],
-          'clap_count': wasClapped ? (current - 1).clamp(0, 999999) : current + 1,
-        };
-      }
-    }
-    patch(_myWriteBacks);
-    patch(_receivedWriteBacks);
-    notifyListeners();
+  void _patchReflectionClapCount(String id, bool wasClapped) {
+    final index = _receivedWriteBacks.indexWhere((r) => r['id'] == id);
+    if (index < 0) return;
+    final reply = _receivedWriteBacks[index];
+    final count = reply['clap_count'] as int? ?? 0;
+    _receivedWriteBacks[index] = {
+      ...reply,
+      'clap_count': wasClapped ? (count - 1).clamp(0, 999999) : count + 1,
+    };
   }
 }

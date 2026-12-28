@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 
-import '../../data/entry_dao.dart';
 import '../../models/entry.dart';
 import '../../providers/app_state.dart';
 import '../../providers/palette_state.dart';
@@ -27,15 +26,11 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
-  List<Entry> _allEntries = [];
-  List<_SearchResult> _results = [];
-  bool _loading = true;
   String _query = '';
 
   @override
   void initState() {
     super.initState();
-    _loadEntries();
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _focusNode.requestFocus());
   }
@@ -47,37 +42,17 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  Future<void> _loadEntries() async {
-    final entries = await EntryDao.instance.getAll();
-    if (mounted) {
-      setState(() {
-        _allEntries = entries;
-        _loading = false;
-      });
-    }
-  }
-
-  void _onQueryChanged(String q) {
-    final query = q.toLowerCase().trim();
-    setState(() {
-      _query = query;
-      if (query.isEmpty) {
-        _results = [];
-        return;
-      }
-      _results = _allEntries
-          .where((e) =>
-              e.title.toLowerCase().contains(query) ||
-              e.content.toLowerCase().contains(query) ||
-              (e.blocksJson?.toLowerCase().contains(query) ?? false))
-          .map((e) => _SearchResult(entry: e, query: query))
-          .toList();
-    });
+  void _onQueryChanged(String value) {
+    final query = value.trim().toLowerCase();
+    if (_query != query) setState(() => _query = query);
   }
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.watch<AppState>().isDarkMode;
+    final (dark, library) = context.select(
+      (AppState state) => (state.isDarkMode, state.library),
+    );
+    final results = library.matching(_query).toList(growable: false);
     final bg = context.watch<PaletteState>().backgroundFor(dark);
     final textColor = AppColors.readableText(bg);
     final mutedColor = AppColors.readableMuted(bg);
@@ -150,29 +125,27 @@ class _SearchScreenState extends State<SearchScreen> {
 
               // ── Results ───────────────────────────────────────────────────
               Expanded(
-                child: _loading
-                    ? const Center(child: CircularProgressIndicator())
-                    : _query.isEmpty
-                        ? _SearchHint(mutedColor: mutedColor)
-                        : _results.isEmpty
-                            ? _NoResults(query: _query, mutedColor: mutedColor)
-                            : ListView.builder(
-                                physics: const BouncingScrollPhysics(),
-                                padding:
-                                    const EdgeInsets.fromLTRB(16, 4, 16, 48),
-                                itemCount: _results.length,
-                                itemBuilder: (ctx, i) => _ResultTile(
-                                  result: _results[i],
-                                  textColor: textColor,
-                                  mutedColor: mutedColor,
-                                  isDark: dark,
-                                  onTap: () => Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                        builder: (_) => EntryReadScreen(
-                                            entry: _results[i].entry)),
-                                  ),
-                                ),
+                child: _query.isEmpty
+                    ? _SearchHint(mutedColor: mutedColor)
+                    : results.isEmpty
+                        ? _NoResults(query: _query, mutedColor: mutedColor)
+                        : ListView.builder(
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
+                            itemCount: results.length,
+                            itemBuilder: (ctx, i) => _ResultTile(
+                              result: _SearchResult(
+                                  entry: results[i], query: _query),
+                              textColor: textColor,
+                              mutedColor: mutedColor,
+                              isDark: dark,
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                    builder: (_) =>
+                                        EntryReadScreen(entry: results[i])),
                               ),
+                            ),
+                          ),
               ),
             ],
           ),
@@ -190,7 +163,9 @@ class _SearchResult {
 
   _SearchResult({required this.entry, required this.query});
 
-  String get snippet {
+  late final String snippet = _snippet();
+
+  String _snippet() {
     final text = entry.content;
     if (text.isEmpty) return '';
     final lower = text.toLowerCase();

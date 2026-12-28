@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/labels.dart';
-import '../../data/entry_dao.dart';
 import '../../models/story.dart';
 import '../../providers/app_state.dart';
 import '../../services/image_service.dart';
@@ -17,9 +16,7 @@ import 'collection_screen.dart';
 
 class StoryCard extends StatelessWidget {
   final Story story;
-  final bool isActive;
-
-  const StoryCard({super.key, required this.story, this.isActive = false});
+  const StoryCard({super.key, required this.story});
 
   String _relativeTime(DateTime dt) {
     final diff = DateTime.now().difference(dt);
@@ -41,13 +38,11 @@ class StoryCard extends StatelessWidget {
     return Column(
       children: [
         InkWell(
-          onTap: () async {
-            await appState.selectStory(story);
-            if (context.mounted) {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const CollectionScreen()),
-              );
-            }
+          onTap: () {
+            appState.selectStory(story);
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const CollectionScreen()),
+            );
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: Tokens.space16),
@@ -100,14 +95,11 @@ class StoryCard extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(height: Tokens.relatedSpacing),
-                      FutureBuilder<int>(
-                        future: EntryDao.instance.countByStory(story.id),
-                        builder: (context, snapshot) => Text(
-                          '${Labels.pieceCount(snapshot.data ?? 0)} · ${_relativeTime(story.updatedAt)}',
-                          style: GoogleFonts.inter(
-                            fontSize: Tokens.metadata,
-                            color: muted,
-                          ),
+                      Text(
+                        '${Labels.pieceCount(appState.library.count(story.id))} · ${_relativeTime(story.updatedAt)}',
+                        style: GoogleFonts.inter(
+                          fontSize: Tokens.metadata,
+                          color: muted,
                         ),
                       ),
                     ],

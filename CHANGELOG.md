@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.0.1] — 2026-12-28
+
+- Added literary forms, document versioning and backup migration. Older pieces keep their text and formatting.
+- Added collection ordering and support for exporting a complete work as PDF, EPUB, Markdown or plain text.
+- Shared one in-memory library across Home, Shelf and Search. Removed repeated database reads for collection counts and search.
+- Reduced work during typing, undo, reading progress updates and clock animation. Kept the editor and reader layouts.
+- Consolidated reply controls, avatars, reading time, unlock and Cloudflare calls. Removed unreachable screens and dormant client code.
+- Fixed Windows migration tests and preview capture for routes opened from Settings.
+
 - Added a scroll-driven wave to Read, cover parallax, tab transitions and a pen-nib C that draws itself at launch.
 - Added editor publishing with confirmation and visible back and edit actions for readers. Public Story sharing copies the URL separately for Instagram’s Link sticker.
 - Distinguished missing web client configuration from Google’s Android registration error.

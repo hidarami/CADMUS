@@ -58,8 +58,11 @@ BackupValidation decodeBackupValue(Object? value) {
   }
   final decoded = Map<String, dynamic>.from(value);
 
-  final version = (decoded['version'] as num?)?.toInt();
-  if (version == null || version < 1 || version > currentBackupVersion) {
+  final version = decoded['version'];
+  if (version is! num ||
+      version < 1 ||
+      version > currentBackupVersion ||
+      version != version.toInt()) {
     return BackupValidation.invalid('Unsupported backup version.');
   }
 
@@ -93,7 +96,8 @@ BackupValidation decodeBackupValue(Object? value) {
       final map = Map<String, dynamic>.from(row);
       final id = map['id'];
       if (id is String && id.isEmpty) {
-        return BackupValidation.invalid('Backup table $table has a row without an ID.');
+        return BackupValidation.invalid(
+            'Backup table $table has a row without an ID.');
       }
       // Preserve legacy/forward-compatible values untouched.
       out.add(map);

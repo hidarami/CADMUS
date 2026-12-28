@@ -162,22 +162,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  /// Opens a piece, fetching the full server copy first when the local one
-  /// may only be a saved snapshot (title + excerpt).
-  Future<void> _openEntryFull(PublishedEntry entry) async {
-    PublishedEntry? full;
-    try {
-      full = await CloudflareService.instance.getPublishedEntry(entry.id);
-    } catch (_) {
-      full = null;
-    }
-    if (!mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-          builder: (_) => CommunityEntryViewer(entry: full ?? entry)),
-    );
-  }
-
   void _openEntry(PublishedEntry entry) {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => CommunityEntryViewer(entry: entry)),
@@ -403,7 +387,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                     child: EditorialEntryRow(
                       entry: bookmarked[i],
-                      onTap: () => _openEntryFull(bookmarked[i]),
+                      onTap: () => CommunityEntryViewer.openSaved(context, bookmarked[i]),
                     ),
                   ),
                 );

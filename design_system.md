@@ -67,6 +67,8 @@ pick, no form to choose, no title to give.
 
 ## Motion rules
 
+- Keep the clock glyph animation inside its own repaint boundary. Stop its continuous motion when the system requests reduced motion.
+- Reading progress updates should redraw the indicator without rebuilding the document.
 - Springs are critically damped (damping ratio 1): **no bounce, no overshoot**.
   Use `lib/theme/motion.dart`: `Motion.glide`, `SpringCurve`, `springTo`.
 - Controls yield a little under a finger and return smoothly: use `Pressable`.

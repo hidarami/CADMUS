@@ -62,18 +62,15 @@ class EditorCanvasState extends State<EditorCanvas> {
   final Set<String> _pendingFocus = {};
 
   // ── Undo / Redo ───────────────────────────────────────────────────────────
-  // Snapshots the whole block list on structural changes (insert/remove/type
-  // change) so writers can step back if a block insertion or deletion goes
-  // wrong. Per-keystroke text edits are not snapshotted individually.
-  final List<String> _undoStack = [];
-  final List<String> _redoStack = [];
+  // Edits replace blocks. Only the controller mutates format ranges, and
+  // these are copied at the controller boundary. Share unchanged blocks
+  // between history steps instead of encoding the entire document as JSON.
+  final _undoStack = <List<EditorBlock>>[];
+  final _redoStack = <List<EditorBlock>>[];
   static const int _maxHistory = 50;
 
-  bool get canUndo => _undoStack.isNotEmpty;
-  bool get canRedo => _redoStack.isNotEmpty;
-
   void _pushHistory() {
-    _undoStack.add(serializeBlocks(_blocks));
+    _undoStack.add(List.of(_blocks));
     if (_undoStack.length > _maxHistory) _undoStack.removeAt(0);
     _redoStack.clear();
   }
@@ -99,16 +96,14 @@ class EditorCanvasState extends State<EditorCanvas> {
 
   void undo() {
     if (_undoStack.isEmpty) return;
-    _redoStack.add(serializeBlocks(_blocks));
-    final prev = _undoStack.removeLast();
-    _restoreFrom(deserializeBlocks(prev));
+    _redoStack.add(List.of(_blocks));
+    _restoreFrom(_undoStack.removeLast());
   }
 
   void redo() {
     if (_redoStack.isEmpty) return;
-    _undoStack.add(serializeBlocks(_blocks));
-    final next = _redoStack.removeLast();
-    _restoreFrom(deserializeBlocks(next));
+    _undoStack.add(List.of(_blocks));
+    _restoreFrom(_redoStack.removeLast());
   }
 
   void restoreBlocks(List<EditorBlock> blocks) {

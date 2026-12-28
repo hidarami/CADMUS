@@ -8,8 +8,11 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/reflection.dart';
+import '../../models/reading_time.dart';
 import '../../models/published_entry.dart';
 import '../../models/community_comment.dart';
+import '../../widgets/user_avatar.dart';
+import 'reply_section.dart';
 import '../../models/editor_block.dart';
 import '../../providers/app_state.dart';
 import '../../providers/palette_state.dart';
@@ -55,8 +58,7 @@ class ReflectionViewer extends StatefulWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content:
-                  Text('This reply may have been removed or is private.')),
+              content: Text('This reply may have been removed or is private.')),
         );
       }
       return;
@@ -84,18 +86,17 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
   bool _pillVisible = true;
   Timer? _hideTimer;
   final _scrollCtrl = ScrollController();
-  double _readProgress = 0;
+  final _readProgress = ValueNotifier<double>(0);
+  late final _bodyBlocks = deserializeBlocks(_reflection.blocksJson!)
+      .where((b) => b is! ReflectionHeaderBlock)
+      .toList();
   bool _hasClapped = false;
-  int _clapCount = 0;
-  int _replyCount = 0;
 
   @override
   void initState() {
     super.initState();
     _reflection = widget.reflection;
     _hasClapped = _reflection.hasClapped;
-    _clapCount = _reflection.clapCount;
-    _replyCount = _reflection.replyCount;
     _schedulePillHide();
     _scrollCtrl.addListener(_onScroll);
     _loadClapState();
@@ -118,6 +119,7 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
     _replyCtrl.dispose();
     _hideTimer?.cancel();
     _scrollCtrl.dispose();
+    _readProgress.dispose();
     super.dispose();
   }
 
@@ -126,8 +128,8 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
       final progress =
           (_scrollCtrl.offset / _scrollCtrl.position.maxScrollExtent)
               .clamp(0.0, 1.0);
-      if ((progress - _readProgress).abs() > 0.01) {
-        setState(() => _readProgress = progress);
+      if ((progress - _readProgress.value).abs() > 0.01) {
+        _readProgress.value = progress;
       }
     }
     if (!_pillVisible) {
@@ -146,10 +148,7 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
   void _handleClap() {
     HapticFeedback.lightImpact();
     final was = _hasClapped;
-    setState(() {
-      _hasClapped = !was;
-      _clapCount = (_clapCount + (was ? -1 : 1)).clamp(0, 999999);
-    });
+    setState(() => _hasClapped = !_hasClapped);
     context.read<CommunityState>().toggleReflectionClap(_reflection.id, was);
   }
 
@@ -175,21 +174,13 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
     final body = _replyCtrl.text.trim();
     if (body.isEmpty || _submittingReply) return;
     setState(() => _submittingReply = true);
-    final communityState = context.read<CommunityState>();
-    final email = CloudflareService.instance.userEmail;
-    final displayName = _replyAnon
-        ? null
-        : (communityState.profileDisplayName ?? email?.split('@').first);
-    final ok = await CloudflareService.instance.addReflectionReply(
-      reflectionId: _reflection.id,
-      body: body,
-      isAnonymous: _replyAnon,
-      displayName: displayName,
-      profileImageUrl: context.read<CommunityState>().profileImageUrl,
-    );
+    final ok = await context.read<CommunityState>().sendReply(
+          _reflection.id,
+          body,
+          anonymous: _replyAnon,
+        );
     if (ok && mounted) {
       _replyCtrl.clear();
-      setState(() => _replyCount++);
       await _loadReplies();
     }
     if (mounted) setState(() => _submittingReply = false);
@@ -214,7 +205,12 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => SanctuaryShareSheet(
-          entry: asPublished, isDark: dark, profileImagePath: asPublished.userId == CloudflareService.instance.userId ? profileImagePath : null),
+          entry: asPublished,
+          isDark: dark,
+          profileImagePath:
+              asPublished.userId == CloudflareService.instance.userId
+                  ? profileImagePath
+                  : null),
     );
   }
 
@@ -258,10 +254,13 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
             Positioned(
               top: 0,
               left: 0,
-              child: Container(
-                height: 2.5,
-                width: MediaQuery.of(context).size.width * _readProgress,
-                color: AppColors.ink.withValues(alpha: 0.7),
+              child: ValueListenableBuilder<double>(
+                valueListenable: _readProgress,
+                builder: (context, progress, _) => Container(
+                  height: 2.5,
+                  width: MediaQuery.sizeOf(context).width * progress,
+                  color: AppColors.ink.withValues(alpha: 0.7),
+                ),
               ),
             ),
 
@@ -332,7 +331,8 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
                           : null,
                       child: Row(
                         children: [
-                          _AvatarCircle(
+                          AvatarImage(
+                            style: AvatarStyle.reply,
                             name: _reflection.authorLabel,
                             size: 36,
                             imagePath: (_reflection.userId ==
@@ -357,7 +357,7 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
                                         fontWeight: FontWeight.w600,
                                         color: textColor)),
                                 Text(
-                                  '${_readTime(_reflection.content)}  ·  ${_formatDate(_reflection.createdAt)}',
+                                  '${readingTime(countWords(_reflection.content))}  ·  ${_formatDate(_reflection.createdAt)}',
                                   style: GoogleFonts.inter(
                                       fontSize: 12, color: mutedColor),
                                 ),
@@ -435,7 +435,8 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
                         ),
                         child: Row(children: [
                           Icon(Icons.lock_outline_rounded,
-                              size: 14, color: AppColors.ink.withValues(alpha: 0.8)),
+                              size: 14,
+                              color: AppColors.ink.withValues(alpha: 0.8)),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -470,7 +471,12 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
 
                   // ── Respond section ─────────────────────────────────
                   if (_respondOpen)
-                    _RespondSection(
+                    ReplySection(
+                      buildReply: (reply) => _ReplyCard(
+                        reply: reply,
+                        textColor: textColor,
+                        mutedColor: mutedColor,
+                      ),
                       replies: _replies,
                       loading: _repliesLoading,
                       controller: _replyCtrl,
@@ -524,9 +530,7 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
     if (_reflection.blocksJson != null && _reflection.blocksJson!.isNotEmpty) {
       // ReflectionHeaderBlock is already rendered as ReflectionOnCard above —
       // filter it from blocks to prevent the double "Reflection on" card.
-      final blocks = deserializeBlocks(_reflection.blocksJson!)
-          .where((b) => b is! ReflectionHeaderBlock)
-          .toList();
+      final blocks = _bodyBlocks;
       return BlocksReadView(
         blocks: blocks,
         isDark: dark,
@@ -542,155 +546,11 @@ class _ReflectionViewerState extends State<ReflectionViewer> {
     return const SizedBox.shrink();
   }
 
-  String _readTime(String c) {
-    final w = c.trim().split(RegExp(r'\s+')).length;
-    return '${(w / 200).ceil().clamp(1, 99)} min read';
-  }
-
   String _formatDate(DateTime dt) {
     final d = DateTime.now().difference(dt);
     if (d.inDays < 1) return 'Today';
     if (d.inDays < 7) return DateFormat('EEEE').format(dt);
     return DateFormat('MMM d, yyyy').format(dt);
-  }
-}
-
-// ── Respond section (short replies only, inside reflections) ──────────────────
-
-class _RespondSection extends StatelessWidget {
-  final List<CommunityComment> replies;
-  final bool loading;
-  final TextEditingController controller;
-  final bool isAnon;
-  final bool submitting;
-  final bool isDark;
-  final Color textColor;
-  final Color mutedColor;
-  final ValueChanged<bool> onAnonChanged;
-  final VoidCallback onSubmit;
-
-  const _RespondSection({
-    required this.replies,
-    required this.loading,
-    required this.controller,
-    required this.isAnon,
-    required this.submitting,
-    required this.isDark,
-    required this.textColor,
-    required this.mutedColor,
-    required this.onAnonChanged,
-    required this.onSubmit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final divColor = isDark ? AppColors.dividerDark : AppColors.dividerLight;
-    final cardBg = isDark
-        ? Colors.white.withValues(alpha: 0.05)
-        : Colors.black.withValues(alpha: 0.03);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Divider(color: divColor, thickness: 0.5),
-        const SizedBox(height: 16),
-        Text('Responses',
-            style: GoogleFonts.crimsonPro(
-                fontSize: 22, fontWeight: FontWeight.w700, color: textColor)),
-        const SizedBox(height: 12),
-        // Reply input
-        Container(
-          decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: divColor.withValues(alpha: 0.5))),
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(
-              controller: controller,
-              maxLines: 3,
-              minLines: 1,
-              style: GoogleFonts.inter(
-                  fontSize: 14, color: textColor, height: 1.5),
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-                hintText: 'Your response...',
-                hintStyle: GoogleFonts.inter(
-                    fontSize: 14,
-                    color: mutedColor,
-                    fontStyle: FontStyle.italic),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Row(children: [
-              GestureDetector(
-                onTap: () => onAnonChanged(!isAnon),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    width: 15,
-                    height: 15,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(4),
-                      color: isAnon ? AppColors.accent : Colors.transparent,
-                      border: Border.all(
-                          color: isAnon
-                              ? AppColors.accent
-                              : mutedColor.withValues(alpha: 0.5),
-                          width: 1.5),
-                    ),
-                    child: isAnon
-                        ? const Icon(Icons.check, size: 10, color: Colors.white)
-                        : null,
-                  ),
-                  const SizedBox(width: 5),
-                  Text('Anonymous',
-                      style:
-                          GoogleFonts.inter(fontSize: 11, color: mutedColor)),
-                ]),
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: submitting ? null : onSubmit,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(18),
-                      border:
-                          Border.all(color: AppColors.accent.withValues(alpha: 0.4))),
-                  child: submitting
-                      ? SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 1.5, color: AppColors.accent))
-                      : Text('Reply',
-                          style: GoogleFonts.inter(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.accent)),
-                ),
-              ),
-            ]),
-          ]),
-        ),
-        const SizedBox(height: 14),
-        if (loading)
-          const Center(child: CircularProgressIndicator())
-        else if (replies.isEmpty)
-          Text('No responses yet.',
-              style: GoogleFonts.crimsonPro(
-                  fontSize: 15, fontStyle: FontStyle.italic, color: mutedColor))
-        else
-          ...replies.map((r) => _ReplyCard(
-              reply: r, textColor: textColor, mutedColor: mutedColor)),
-        const SizedBox(height: 24),
-      ]),
-    );
   }
 }
 
@@ -715,7 +575,8 @@ class _ReplyCard extends StatelessWidget {
             displayName: reply.authorLabel,
             imageUrl: reply.profileImagePath,
           ),
-          child: _AvatarCircle(
+          child: AvatarImage(
+            style: AvatarStyle.reply,
             name: reply.authorLabel,
             size: 28,
             imagePath: isSelf
@@ -757,64 +618,3 @@ class _ReplyCard extends StatelessWidget {
     return '${d.inDays}d';
   }
 }
-
-class _AvatarCircle extends StatelessWidget {
-  final String name;
-  final double size;
-  final String? imagePath;
-  final String? imageUrl;
-
-  const _AvatarCircle(
-      {required this.name, required this.size, this.imagePath, this.imageUrl});
-
-  Color _color(String n) {
-    // Bicolor: neutral dark steps (white initial stays readable on all).
-    const colors = [
-      Color(0xFF000000),
-      Color(0xFF1F1F1F),
-      Color(0xFF333333),
-      Color(0xFF404040),
-      Color(0xFF262626),
-      Color(0xFF4D4D4D),
-    ];
-    return colors[n.codeUnits.fold(0, (a, b) => a + b) % colors.length];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
-    if (imagePath != null &&
-        imagePath!.isNotEmpty &&
-        File(imagePath!).existsSync()) {
-      return ClipOval(
-        child: Image.file(File(imagePath!),
-            width: size, height: size, fit: BoxFit.cover),
-      );
-    }
-    if (imageUrl != null && imageUrl!.isNotEmpty) {
-      return ClipOval(
-        child: Image.network(imageUrl!,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => _fallback(initial)),
-      );
-    }
-    return _fallback(initial);
-  }
-
-  Widget _fallback(String initial) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(color: _color(name), shape: BoxShape.circle),
-        child: Center(
-          child: Text(initial,
-              style: GoogleFonts.inter(
-                  fontSize: size * 0.42,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white)),
-        ),
-      );
-}
-
-

@@ -35,18 +35,6 @@ class VersionDao {
     return maps.map(EntryVersion.fromMap).toList();
   }
 
-  Future<EntryVersion?> getVersion(String id) async {
-    final db = await DatabaseHelper.instance.database;
-    final maps = await db.query(
-      'entry_versions',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
-    );
-    if (maps.isEmpty) return null;
-    return EntryVersion.fromMap(maps.first);
-  }
-
   Future<void> updateLabel(String id, String label) async {
     final db = await DatabaseHelper.instance.database;
     await db.update(
@@ -55,29 +43,6 @@ class VersionDao {
       where: 'id = ?',
       whereArgs: [id],
     );
-  }
-
-  Future<void> deleteVersion(String id) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('entry_versions', where: 'id = ?', whereArgs: [id]);
-  }
-
-  Future<void> deleteAllVersionsForEntry(String entryId) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete(
-      'entry_versions',
-      where: 'entryId = ?',
-      whereArgs: [entryId],
-    );
-  }
-
-  Future<int> countForEntry(String entryId) async {
-    final db = await DatabaseHelper.instance.database;
-    final result = await db.rawQuery(
-      'SELECT COUNT(*) as c FROM entry_versions WHERE entryId = ?',
-      [entryId],
-    );
-    return (result.first['c'] as int?) ?? 0;
   }
 
   Future<void> _pruneOldVersions(Database db, String entryId) async {

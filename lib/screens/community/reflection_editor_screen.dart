@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/published_entry.dart';
+import '../../models/reading_time.dart';
 import '../../models/reflection.dart';
 import '../../providers/app_state.dart';
 import '../../providers/palette_state.dart';
@@ -65,10 +66,8 @@ class _ReflectionEditorScreenState extends State<ReflectionEditorScreen> {
   }
 
   void _onBodyChanged(String v) {
-    final wc = v.trim().isEmpty
-        ? 0
-        : v.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
-    setState(() => _wordCount = wc);
+    final words = countWords(v);
+    if (words != _wordCount) setState(() => _wordCount = words);
   }
 
   bool get _canPublish => _wordCount >= _minWords;
@@ -106,7 +105,7 @@ class _ReflectionEditorScreenState extends State<ReflectionEditorScreen> {
       inspirationTitle: widget.inspirationReflection?.title,
     );
 
-    final ok = await communityState.submitWriteBack(reflection);
+    final ok = await communityState.submitWriteBack(reflection.toMap());
     if (mounted) {
       setState(() => _saving = false);
       if (ok) {
@@ -145,7 +144,7 @@ class _ReflectionEditorScreenState extends State<ReflectionEditorScreen> {
       originExcerpt: widget.originEntry.preview(160),
       originHeaderImage: widget.originEntry.headerImage,
     );
-    final ok = await communityState.submitWriteBack(reflection);
+    final ok = await communityState.submitWriteBack(reflection.toMap());
     if (mounted) {
       setState(() => _saving = false);
       Navigator.pop(context);

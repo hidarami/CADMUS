@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../config/labels.dart';
 import '../../models/published_entry.dart';
+import '../../models/reading_time.dart';
 import '../../providers/community_state.dart';
 import '../../widgets/report_dialog.dart';
 import '../../services/cloudflare_service.dart';
@@ -346,12 +347,6 @@ class _PublicEntryTile extends StatelessWidget {
     return DateFormat('MMM d').format(dt);
   }
 
-  String _readTime(String content) {
-    if (content.isEmpty) return '1 min read';
-    final words = content.trim().split(RegExp(r'\s+')).length;
-    return '${(words / 200).ceil().clamp(1, 99)} min read';
-  }
-
   @override
   Widget build(BuildContext context) {
     final hasImage = entry.headerImage != null &&
@@ -409,7 +404,7 @@ class _PublicEntryTile extends StatelessWidget {
                 ],
                 const SizedBox(height: 5),
                 Text(
-                  '${_readTime(entry.content)}  ·  ${_relDate(entry.createdAt)}',
+                  '${readingTime(entry.wordCount)}  ·  ${_relDate(entry.createdAt)}',
                   style: GoogleFonts.inter(fontSize: 11, color: mutedColor),
                 ),
               ],

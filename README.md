@@ -129,7 +129,6 @@ is ever written to the runner or bundled into the APK.
 | --- | --- |
 | `CLOUDFLARE_API_URL` | Base URL of your Cadmus Worker |
 | `GOOGLE_WEB_CLIENT_ID` | Enables Google sign-in (app + Worker verification) |
-| `BACKEND` | Adapter selector (only `cloudflare` is implemented) |
 
 ## Testing & analysis
 
@@ -178,10 +177,9 @@ flutter build ipa --release
 The community and optional sync run on a single Cloudflare Worker backed by
 D1 (data) and R2 (avatars/share cards). Full setup, schema and endpoint
 reference: [CLOUDFLARE_SETUP.md](CLOUDFLARE_SETUP.md) and
-[`cloudflare/`](cloudflare/). The Dart side is one file,
-`lib/services/cloudflare_service.dart`, implementing
-`lib/services/backend_service.dart`; every method fails soft when offline
-or unconfigured, per the offline-first contract.
+[`cloudflare/`](cloudflare/). The app accesses the Worker through
+[`CloudflareService`](lib/services/cloudflare_service.dart).
+Writing and local storage work offline.
 
 ## Download
 

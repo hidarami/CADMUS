@@ -41,15 +41,6 @@ class PermissionService {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // CAMERA (optional — image_picker can also open camera)
-  // ─────────────────────────────────────────────────────────────────────────
-
-  Future<bool> requestCamera() async {
-    final status = await Permission.camera.request();
-    return status.isGranted;
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────
   // DENIED FOREVER HANDLER
   // ─────────────────────────────────────────────────────────────────────────
 

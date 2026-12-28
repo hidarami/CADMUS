@@ -25,9 +25,9 @@ function databaseBinding(db) {
 test("D1 upgrade preserves earlier publication contents", () => {
   const db = new DatabaseSync(":memory:");
   try {
-    db.exec(schema
-      .replace("  literary_form TEXT NOT NULL DEFAULT 'freeform',\n", "")
-      .replace("  entry_date TEXT,\n", ""));
+    db.exec(schema);
+    db.exec("ALTER TABLE published_entries DROP COLUMN literary_form");
+    db.exec("ALTER TABLE published_entries DROP COLUMN entry_date");
     db.prepare(`
       INSERT INTO published_entries (id, user_id, content, blocks_json, created_at, updated_at)
       VALUES ('one', 'owner', ?, ?, '2026-01-01', '2026-01-01')

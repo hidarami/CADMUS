@@ -43,17 +43,12 @@ class PaletteState extends ChangeNotifier {
     return SkyPhase.night;
   }
 
-  bool get isDay => _phase != SkyPhase.night;
-
   /// Page background for the current light/dark setting.
   Color backgroundFor(bool dark) =>
       dark ? AppColors.normalDark : AppColors.normalLight;
 
   /// The one accent colour used for interactive elements.
   Color get accentColor => AppColors.accent;
-
-  /// The sun/moon glyph is drawn in the ink colour.
-  Color sunMoonColor() => AppColors.ink;
 
   @override
   void dispose() {

@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 
 import '../providers/app_state.dart';
 import '../providers/palette_state.dart';
-import '../services/auth_service.dart';
 import '../services/lock_service.dart';
 import '../theme/app_colors.dart';
 import 'lock/lock_numpad.dart';
@@ -69,7 +68,7 @@ class _LockScreenState extends State<LockScreen> {
 
     bool ok = false;
     try {
-      ok = await AuthService.instance
+      ok = await LockService.instance
           .authenticateAppUnlock()
           .timeout(const Duration(seconds: 30), onTimeout: () => false);
     } catch (e) {

@@ -35,16 +35,11 @@ class FeaturedPick {
   final double score;
 }
 
-int featuredWordCount(String content) {
-  if (content.trim().isEmpty) return 0;
-  return content.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
-}
-
 bool featuredEligible(PublishedEntry e, {DateTime? now}) {
   final n = now ?? DateTime.now();
   final age = n.difference(e.createdAt);
   if (age.isNegative || age.inDays > 14) return false;
-  return featuredWordCount(e.content) >= 150;
+  return e.wordCount >= 150;
 }
 
 double featuredScore(PublishedEntry e, {DateTime? now, int views = 0}) {

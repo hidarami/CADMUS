@@ -3,9 +3,10 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:cadmus/models/entry.dart';
+import 'package:cadmus/models/editor_block.dart';
+import 'package:cadmus/screens/editor/editor_canvas.dart';
 import 'package:cadmus/models/published_entry.dart';
 import 'package:cadmus/providers/app_state.dart';
-import 'package:cadmus/providers/editor_state.dart';
 import 'package:cadmus/screens/editor/editor_screen.dart';
 import 'package:cadmus/screens/entry_read/entry_read_screen.dart';
 import 'package:cadmus/providers/palette_state.dart';
@@ -168,27 +169,26 @@ void main() {
         await tester.pumpWidget(MultiProvider(
             providers: [
               ChangeNotifierProvider<CommunityState>.value(value: state),
-              ChangeNotifierProvider<EditorState>(create: (_) => EditorState()),
               ChangeNotifierProvider<AppState>(create: (_) => _Appearance()),
               ChangeNotifierProvider<PaletteState>(
                   create: (_) => PaletteState()),
             ],
             child: MaterialApp(
+                builder: (_, child) => RepaintBoundary(
+                    key: const ValueKey('preview'), child: child),
                 theme: ThemeData(
                     brightness: dark ? Brightness.dark : Brightness.light,
                     colorScheme: dark
                         ? const ColorScheme.dark(primary: Colors.white)
                         : const ColorScheme.light(primary: Colors.black),
                     fontFamily: 'Roboto'),
-                home: RepaintBoundary(
-                    key: const ValueKey('preview'),
-                    child: Scaffold(
-                        backgroundColor: AppColors.paper,
-                        body: MediaQuery(
-                            data: const MediaQueryData(
-                                size: Size(360, 806),
-                                padding: EdgeInsets.only(top: 40)),
-                            child: child))))));
+                home: Scaffold(
+                    backgroundColor: AppColors.paper,
+                    body: MediaQuery(
+                        data: const MediaQueryData(
+                            size: Size(360, 806),
+                            padding: EdgeInsets.only(top: 40)),
+                        child: child)))));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       }
@@ -263,6 +263,35 @@ void main() {
       await show(EditorScreen(entry: draft));
       expect(find.text('Publish'), findsOneWidget);
       await _preview(tester, 'editor-$mode');
+      final canvas = GlobalKey<EditorCanvasState>();
+      final original = TextBlock(id: 'line', text: 'abc', formats: [
+        FormatRange(start: 0, end: 3, attrs: const FormatAttrs(bold: true)),
+      ]);
+      await show(EditorCanvas(
+        key: canvas,
+        isDark: dark,
+        initialBlocks: [original],
+        onBlocksChanged: (_) {},
+      ));
+      final editor = canvas.currentState!;
+      await tester.enterText(find.byType(TextField), 'zabc');
+      await tester.pump();
+      final typed = serializeBlocks(editor.blocks);
+      expect((editor.blocks.single as TextBlock).text, 'zabc');
+      editor.undo();
+      await tester.pump();
+      expect((editor.blocks.single as TextBlock).text, 'abc');
+      final mark = (editor.blocks.single as TextBlock).formats.single;
+      expect((mark.start, mark.end, mark.attrs.bold), (0, 3, true));
+      editor.redo();
+      await tester.pump();
+      expect(serializeBlocks(editor.blocks), typed);
+      editor.insertDivider('line');
+      await tester.pump();
+      expect(editor.blocks.last, isA<DividerBlock>());
+      editor.undo();
+      await tester.pump();
+      expect(serializeBlocks(editor.blocks), typed);
       await show(AuthSheet(onSuccess: () {}));
       await _preview(tester, 'auth-$mode');
       await show(Center(

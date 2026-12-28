@@ -1,12 +1,14 @@
 import 'package:uuid/uuid.dart';
 
 import 'document_metadata.dart';
+import 'reading_time.dart';
 
 class PublishedEntry {
   final String id;
   final String userId;
   final String title;
   final String content;
+  late final int wordCount = countWords(content);
   final String? blocksJson;
   final bool isAnonymous;
   final String? displayName;

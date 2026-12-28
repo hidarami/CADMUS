@@ -1,6 +1,6 @@
 // Cadmus API — Cloudflare Worker (D1 + R2).
 //
-// Implements the contract in lib/services/backend_service.dart:
+// Client: lib/services/cloudflare_service.dart
 //   * email/password auth (PBKDF2-SHA256 hashes in D1, HS256 JWT bearer tokens)
 //   * Google sign-in (ID token verified against Google's JWKS)
 //   * local-content mirror (stories / entries)

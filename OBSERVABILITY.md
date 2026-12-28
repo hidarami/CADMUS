@@ -25,27 +25,9 @@ from the backend.
 
 ## 1. User counts
 
-Depends on the backend.
-
-**PocketBase (target):** the `users` collection count *is* your sign-up count.
-
-```
-GET /api/collections/users/records?perPage=1   → totalItems
-```
-
-For an in-app "Sanctuary stats" line, add to `backend_service.dart`:
-
-```dart
-Future<int> getUserCount();
-```
-
-and implement it as the `totalItems` of that request (public read is fine for a
-single integer).
-
-**Supabase (current):** `auth.users` count in the dashboard, or
-`select count(*) from published_entries`. Not exposed to clients.
-
-Either way this counts *accounts*, not installs. Installs need analytics.
+The Cloudflare D1 console can count registered accounts with
+`SELECT COUNT(*) FROM users`. This count excludes people who write offline
+without an account. It cannot measure installs or active devices.
 
 ## 2. Analytics + crash reporting
 

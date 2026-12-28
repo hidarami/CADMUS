@@ -75,10 +75,6 @@ class Reflection {
     return plain.length > length ? '${plain.substring(0, length)}…' : plain;
   }
 
-  int get wordCount => content.trim().isEmpty
-      ? 0
-      : content.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
-
   Map<String, dynamic> toMap() => {
         'id': id,
         'origin_entry_id': originEntryId,

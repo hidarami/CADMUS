@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/editor_block.dart';
+import '../../models/reading_time.dart';
 import '../../models/entry.dart';
 import '../../providers/app_state.dart';
 import '../../theme/app_colors.dart';
@@ -31,13 +32,8 @@ class EntryCard extends StatelessWidget {
         debugPrint('[entry_card] $e');
       }
     }
-    final words = text
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .length;
-    if (words < 15) return '';
-    return '${(words / 200).ceil().clamp(1, 99)} min';
+    final words = countWords(text);
+    return words < 15 ? '' : '${readingMinutes(words)} min';
   }
 
   String _entryDate() {

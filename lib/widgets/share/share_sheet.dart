@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../models/published_entry.dart';
+import '../../models/reading_time.dart';
 import '../../models/editor_block.dart';
 import '../../models/literary_content.dart';
 import '../literary_text_span.dart';
@@ -553,12 +554,7 @@ class _MagazineShareCard extends StatelessWidget {
     final hasImage = entry.headerImage != null &&
         entry.headerImage!.isNotEmpty &&
         File(entry.headerImage!).existsSync();
-    final words = entry.content
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .length;
-    final readTime = '${(words / 200).ceil().clamp(1, 99)} min read';
+    final readTime = readingTime(entry.wordCount);
     final date = DateFormat('d MMM yyyy').format(entry.createdAt);
 
     return Stack(

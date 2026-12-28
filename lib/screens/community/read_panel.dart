@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../config/labels.dart';
 import '../../models/featured_ranking.dart';
+import '../../models/reading_time.dart';
 import '../../models/published_entry.dart';
 import '../../models/document_metadata.dart';
 import 'editorial_entry_row.dart';
@@ -24,12 +25,6 @@ import 'community_panel.dart';
 // The community home. One hero per screen: the featured piece as a full-width
 // ink block with an S-curve bottom edge. A sliding rule marks the active tab.
 // ─────────────────────────────────────────────────────────────────────────────
-
-String _readTime(String content) {
-  final words = featuredWordCount(content);
-  if (words == 0) return '1 min read';
-  return '${(words / 200).ceil().clamp(1, 99)} min read';
-}
 
 class ReadPanel extends StatefulWidget {
   const ReadPanel({super.key, required this.onInvertedChanged});
@@ -117,20 +112,6 @@ class _ReadPanelState extends State<ReadPanel>
     );
   }
 
-  /// Opens a piece from Saved / Continue reading. Those may be backed only
-  /// by a local snapshot (title + excerpt), so fetch the full piece first
-  /// and fall back to the snapshot when offline.
-  Future<void> _openSaved(PublishedEntry entry) async {
-    PublishedEntry? full;
-    try {
-      full = await CloudflareService.instance.getPublishedEntry(entry.id);
-    } catch (_) {
-      full = null;
-    }
-    if (!mounted) return;
-    _openEntry(full ?? entry);
-  }
-
   void _openPublishSheet() {
     if (!CloudflareService.instance.isAuthenticated) {
       _showAuthSheet();
@@ -191,27 +172,24 @@ class _ReadPanelState extends State<ReadPanel>
     // The server ranking is the same for every viewer; the client pick over
     // the loaded feed is the offline fallback (and covers the first frame
     // before loadFeatured answers).
-    final clientPick = pickFeatured(feed);
-    final heroEntry = state.featuredEntry ?? clientPick?.entry;
-    final pick = heroEntry == null
-        ? null
+    final hero = state.featuredEntry;
+    final pick = hero == null
+        ? pickFeatured(feed)
         : FeaturedPick(
-            entry: heroEntry,
+            entry: hero,
             reason: state.featuredReason ??
-                clientPick?.reason ??
+                pickFeatured(feed)?.reason ??
                 Labels.featuredNew,
-            score: clientPick?.score ?? 0,
+            score: 0,
           );
-
-    final filtered = feed
-        .where(
-          (entry) =>
-              (_selectedCategory == 'All' ||
-                  entry.category?.toLowerCase() ==
-                      _selectedCategory.toLowerCase()) &&
-              (_selectedForm == null || entry.literaryForm == _selectedForm),
-        )
-        .toList();
+    final continuing = _segment == 2
+        ? state.continueReading
+        : const <(PublishedEntry, double)>[];
+    final category = _selectedCategory.toLowerCase();
+    final filtered = feed.where((entry) =>
+        (_selectedCategory == 'All' ||
+            entry.category?.toLowerCase() == category) &&
+        (_selectedForm == null || entry.literaryForm == _selectedForm));
     final items = _segment == 2
         ? state.bookmarkedEntries
         : filtered.where((entry) => entry.id != pick?.entry.id).toList();
@@ -276,49 +254,50 @@ class _ReadPanelState extends State<ReadPanel>
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
-                child: Row(children: [
-                  Expanded(
-                      child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: PopupMenuButton<String>(
-                      tooltip: Labels.allTopics,
-                      initialValue: _selectedCategory,
-                      onSelected: (value) =>
-                          setState(() => _selectedCategory = value),
-                      itemBuilder: (_) => [
-                        for (final topic in Labels.readCategories)
-                          CheckedPopupMenuItem(
-                            value: topic,
-                            checked: topic == _selectedCategory,
+                child: Row(
+                  children: [
+                    Expanded(
+                        child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: PopupMenuButton<String>(
+                        tooltip: Labels.allTopics,
+                        initialValue: _selectedCategory,
+                        onSelected: (value) =>
+                            setState(() => _selectedCategory = value),
+                        itemBuilder: (_) => [
+                          for (final topic in Labels.readCategories)
+                            CheckedPopupMenuItem(
+                              value: topic,
+                              checked: topic == _selectedCategory,
+                              child: Text(
+                                  topic == 'All' ? Labels.allTopics : topic),
+                            ),
+                        ],
+                        child: SizedBox(
+                            height: 48,
                             child:
-                                Text(topic == 'All' ? Labels.allTopics : topic),
-                          ),
-                      ],
-                      child: SizedBox(
-                          height: 48,
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Flexible(
-                                child: Text(
-                                    _selectedCategory == 'All'
-                                        ? Labels.allTopics
-                                        : _selectedCategory,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.inter(
-                                        fontSize: 13,
-                                        color: AppColors.ink,
-                                        fontWeight: FontWeight.w600))),
-                            Icon(Icons.expand_more,
-                                color: AppColors.ink, size: 18),
-                          ])),
-                    ),
-                  )),
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                              Flexible(
+                                  child: Text(
+                                      _selectedCategory == 'All'
+                                          ? Labels.allTopics
+                                          : _selectedCategory,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.inter(
+                                          fontSize: 13,
+                                          color: AppColors.ink,
+                                          fontWeight: FontWeight.w600))),
+                              Icon(Icons.expand_more,
+                                  color: AppColors.ink, size: 18),
+                            ])),
+                      ),
+                    )),
                     PopupMenuButton<String>(
                       tooltip: 'Filter literary form',
                       initialValue: _selectedForm?.name ?? '',
                       onSelected: (value) => setState(() {
-                        _selectedForm = value.isEmpty
-                            ? null
-                            : LiteraryForm.fromName(value);
+                        _selectedForm =
+                            value.isEmpty ? null : LiteraryForm.fromName(value);
                       }),
                       itemBuilder: (_) => [
                         CheckedPopupMenuItem(
@@ -344,7 +323,7 @@ class _ReadPanelState extends State<ReadPanel>
                 ),
               ),
             ),
-          if (_segment == 2 && state.continueReading.isNotEmpty) ...[
+          if (continuing.isNotEmpty) ...[
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
@@ -364,14 +343,15 @@ class _ReadPanelState extends State<ReadPanel>
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  itemCount: state.continueReading.length,
+                  itemCount: continuing.length,
                   separatorBuilder: (_, __) => const SizedBox(width: 12),
                   itemBuilder: (_, i) {
-                    final (entry, progress) = state.continueReading[i];
+                    final (entry, progress) = continuing[i];
                     return _ContinueCard(
                       entry: entry,
                       progress: progress,
-                      onTap: () => _openSaved(entry),
+                      onTap: () =>
+                          CommunityEntryViewer.openSaved(context, entry),
                     );
                   },
                 ),
@@ -386,7 +366,7 @@ class _ReadPanelState extends State<ReadPanel>
           else if (items.isEmpty &&
               !(_segment == 0 &&
                   (_selectedCategory == 'All' || filtered.isNotEmpty)) &&
-              !(_segment == 2 && state.continueReading.isNotEmpty))
+              continuing.isEmpty)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
@@ -414,14 +394,15 @@ class _ReadPanelState extends State<ReadPanel>
                 return Padding(
                   padding: EdgeInsets.fromLTRB(
                     20,
-                    _segment == 2 && state.continueReading.isNotEmpty ? 16 : 0,
+                    continuing.isNotEmpty ? 16 : 0,
                     20,
                     12,
                   ),
                   child: EditorialEntryRow(
                     entry: entry,
-                    onTap: () =>
-                        _segment == 2 ? _openSaved(entry) : _openEntry(entry),
+                    onTap: () => _segment == 2
+                        ? CommunityEntryViewer.openSaved(context, entry)
+                        : _openEntry(entry),
                   ),
                 );
               },
@@ -597,7 +578,7 @@ class _FeaturedHero extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        _readTime(entry.content),
+                        readingTime(entry.wordCount),
                         style: GoogleFonts.inter(
                           fontSize: 11,
                           color: paper.withValues(alpha: 0.65),

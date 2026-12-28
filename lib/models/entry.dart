@@ -122,7 +122,7 @@ class Entry {
       headerImageRatio: map['headerImageRatio'] as String?,
       images: parsedImages,
       isDeleted: map['isDeleted'] == 1 || map['isDeleted'] == true,
-      blocksJson: map['blocksJson'] as String?,
+      blocksJson: (map['blocksJson'] ?? map['blocks_json']) as String?,
       textAlignment: map['textAlignment'] as String? ?? 'left',
       document: DocumentMetadata.decode(map['documentMetadata']),
     );

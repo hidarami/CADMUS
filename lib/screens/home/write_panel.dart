@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/entry.dart';
+import '../../models/reading_time.dart';
 import '../../providers/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/tokens.dart';
@@ -29,10 +30,10 @@ class WritePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final dark = appState.isDarkMode;
-    final pieces = [...appState.pieces]
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final (dark, library) = context.select(
+      (AppState state) => (state.isDarkMode, state.library),
+    );
+    final pieces = library.recent;
     final textColor = dark ? AppColors.textDark : AppColors.textLight;
     final mutedColor = dark ? AppColors.mutedDark : AppColors.mutedLight;
     final topPad = MediaQuery.of(context).padding.top;
@@ -135,8 +136,7 @@ class _RecentPiece extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = Theme.of(context).colorScheme.onSurface;
-    final words = RegExp(r'\S+').allMatches(entry.content).length;
-    final minutes = (words / 200).ceil().clamp(1, 999);
+    final minutes = readingMinutes(countWords(entry.content), limit: 999);
     final date = DateFormat.yMMMd().format(entry.updatedAt);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Tokens.screenMargin),

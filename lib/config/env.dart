@@ -9,8 +9,6 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 ///
 /// Nothing here is required for the app to run. Cadmus is offline-first and
 /// every cloud/community feature degrades gracefully when unconfigured.
-///
-/// See `lib/services/backend.dart` for the adapter that consumes [backend].
 class Env {
   Env._();
 
@@ -19,7 +17,6 @@ class Env {
       String.fromEnvironment('CLOUDFLARE_API_URL');
   static const String _defGoogleWebClientId =
       String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
-  static const String _defBackend = String.fromEnvironment('BACKEND');
 
   /// Reads [key], preferring the compile-time [defineValue].
   static String _read(String key, String defineValue) {
@@ -44,18 +41,4 @@ class Env {
   /// token's audience. Leave unset to disable Google sign-in.
   static String get googleWebClientId =>
       _read('GOOGLE_WEB_CLIENT_ID', _defGoogleWebClientId);
-
-  // ── Backend selection ─────────────────────────────────────────────────────
-  /// Active backend adapter. Only `cloudflare` is implemented; the value is
-  /// retained so the seam in `lib/services/backend.dart` stays explicit.
-  static String get backend {
-    final value = _read('BACKEND', _defBackend);
-    return value.isEmpty ? 'cloudflare' : value.toLowerCase();
-  }
-
-  /// Human-readable backend name for Settings → About diagnostics.
-  static String get backendLabel => 'Cloudflare';
-
-  /// True when the active backend has enough configuration to reach the cloud.
-  static bool get hasCloudCredentials => cloudflareApiUrl.isNotEmpty;
 }

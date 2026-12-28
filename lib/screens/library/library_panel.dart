@@ -56,11 +56,9 @@ class _LibraryPanelState extends State<LibraryPanel>
   }
 
   List<Story> _sorted(List<Story> stories) {
-    final list = List<Story>.of(stories);
-    if (_sortBy == _SortBy.alphabetical) {
-      list.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-    }
-    return list;
+    if (_sortBy != _SortBy.alphabetical) return stories;
+    return List<Story>.of(stories)
+      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
   }
 
   @override
@@ -213,9 +211,6 @@ class _LibraryPanelState extends State<LibraryPanel>
                                             StoryCard(
                                           key: ValueKey(stories[i].id),
                                           story: stories[i],
-                                          isActive:
-                                              appState.activeStory?.id ==
-                                                  stories[i].id,
                                         ),
                                       )
                                     : ReorderableListView.builder(
@@ -237,9 +232,6 @@ class _LibraryPanelState extends State<LibraryPanel>
                                           index: i,
                                           child: StoryCard(
                                             story: stories[i],
-                                            isActive: appState
-                                                    .activeStory?.id ==
-                                                stories[i].id,
                                           ),
                                         ),
                                       ),

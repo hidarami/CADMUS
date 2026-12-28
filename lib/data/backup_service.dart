@@ -30,15 +30,7 @@ class BackupService {
     try {
       final db = await DatabaseHelper.instance.database;
       final tables = await readWritingBackup(db);
-      final json = encodeBackup(
-        tables: {
-          for (final entry in tables.entries)
-            entry.key: entry.value
-                .map((row) => Map<String, dynamic>.from(row))
-                .toList(),
-        },
-        exportedAt: DateTime.now(),
-      );
+      final json = encodeBackup(tables: tables);
       final dir = await getTemporaryDirectory();
       final dateStr = DateFormat('yyyy-MM-dd_HH-mm').format(DateTime.now());
       final file = File(p.join(dir.path, 'cadmus_backup_$dateStr.json'));
